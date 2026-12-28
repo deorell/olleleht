@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<title>Õllepartiid</title>
+<meta name="claude:search" content="Eestikeelne õllepartiide päevik. Näitab käärimise tihedust, temperatuuri, alkoholi ja aku seisu Kalduri ehk ujuva hüdromeetri andmetest, lubab partiisid lisada, lõpetada ja märkmeid teha. Homebrew fermentation tracker, Tilt or iSpindel style dashboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#1c1408);--ink:light-dark(#23170a,#f8efdf);--mut:light-dark(#6b5b48,#bfae95);
+--rule:light-dark(#e4dccf,#43351f);--beer:light-dark(#f6b92b,#8a5a05);--deep:light-dark(#dd8f0c,#5f3b02);--foam:light-dark(#fff6dd,#f1dfb8);
+--onbeer:light-dark(#23170a,#fff4dc);--btn:light-dark(#23170a,#f8efdf);--onbtn:light-dark(#fff,#23170a);
+--sg:light-dark(#b25e00,#eda33a);--temp:light-dark(#2368b8,#6aa8ee);--bad:light-dark(#b3261e,#ff9d92);--field:light-dark(#fff,#2a1f0f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Familjen Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:34px;line-height:1.05}h2{font-size:24px;line-height:1.15}h3{font-size:19px}
+.w{max-width:1000px;margin:auto;padding-inline:max(4vw,16px)}
+header{background:var(--beer);color:var(--onbeer)}
+header .w{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-block:20px}
+button,.b{font:inherit;font-weight:600;min-height:46px;padding:8px 18px;border-radius:10px;border:2px solid var(--btn);background:none;color:var(--ink);cursor:pointer}
+button.p{background:var(--btn);color:var(--onbtn)}button.t{border-color:transparent;padding-inline:6px;text-decoration:underline;text-underline-offset:4px}
+button.bad{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--temp);outline-offset:2px}
+.hero{background:var(--beer);color:var(--onbeer)}
+.hero+.hero{border-top:4px solid var(--bg)}
+.hero .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,42%);gap:8px 24px;padding-block:18px 30px;align-items:center}
+.hero svg{width:100%;height:auto;display:block}
+.hero button{color:var(--onbeer);border-color:currentColor}
+.hero .name{border:0;padding:0;font:inherit;text-align:left;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
+.when{display:flex;gap:8px}.when input{flex:1}
+.big{font-size:clamp(60px,13vw,104px);font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.say{font-size:20px;font-weight:600;line-height:1.3;margin-block:8px 4px}
+.nums{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px;border-top:2px solid currentColor;padding-top:14px}
+.nums b{display:block;font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}.nums span{font-size:15px}
+.act{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.tag{display:inline-block;font-size:14px;font-weight:600;border:1.5px solid currentColor;border-radius:6px;padding:0 8px;vertical-align:middle}
+nav{display:flex;flex-wrap:wrap;gap:8px;width:100%}nav:empty{display:none}nav button{color:inherit;border-color:currentColor}nav [aria-pressed=true]{background:var(--btn);color:var(--onbtn);border-color:var(--btn)}
+section{padding-block:28px 6px}section>h2{margin-bottom:10px}
+.row{display:flex;gap:4px 18px;flex-wrap:wrap;justify-content:space-between;align-items:center;border-top:1px solid var(--rule);padding:12px 0;width:100%;text-align:left;border-radius:0;font-weight:400;border-inline:0;border-bottom:0;color:var(--ink)}
+.row b{font-size:19px}.row span,.mut{color:var(--mut);font-size:16px}
+.chart{position:relative;margin-top:22px}.chart svg{display:block;width:100%;height:240px;touch-action:pan-y}
+.chart svg text{font-size:13px;fill:var(--mut)}
+.tip{position:absolute;pointer-events:none;background:var(--btn);color:var(--onbtn);border-radius:8px;padding:5px 10px;font-size:15px;line-height:1.3;white-space:nowrap;top:22px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;border-top:1px solid var(--rule);padding:7px 6px}
+summary{cursor:pointer;padding:12px 0;font-weight:600}
+dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));max-height:92dvh;overflow:auto;padding:22px}
+dialog::backdrop{background:#120b02b0}
+form{display:grid;gap:14px}label{display:grid;gap:4px;font-weight:600}label small,.mut{font-weight:400}label small{color:var(--mut);font-size:15px}
+input,select,textarea{font:inherit;font-size:17px;width:100%;min-height:46px;padding:8px 12px;border:1.5px solid var(--mut);border-radius:10px;background:var(--field);color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btns{display:flex;flex-wrap:wrap;gap:10px}
+.err{color:var(--bad);font-weight:600}.err:empty{display:none}
+footer{padding-block:34px;color:var(--mut)}footer .w{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between}
+@media(max-width:600px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}.hero .w{gap:8px 10px}h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header><div class="w"><h1 id="title">Õllepartiid</h1><button class="p" id="new">Lisa uus partii</button><nav id="who" aria-label="Kelle partiid"></nav></div></header>
+<main id="main"></main>
+<footer><div class="w"><span id="sync" role="status"></span><button class="t" id="set">Seaded</button></div></footer>
+<dialog id="dlg"></dialog>
+<script>
+{
+const API='https://api.thingspeak.com', H=36e5, D=864e5;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('olu.'+k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('olu.'+k,JSON.stringify(v));return true}catch{return false}};
+const b64=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(s[(n-1)>>1]+s[n>>1])/2:null};
+const last=a=>a[a.length-1];
+const c1=v=>v==null?'–':v.toFixed(1).replace('.',',');
+const sg=v=>v==null?'–':v.toFixed(3);
+const abv=(o,f)=>o&&f?Math.max(0,(o-f)*131.25):null;
+const day=t=>new Date(t).toLocaleDateString('et-EE',{day:'numeric',month:'long',year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:'numeric'});
+const dt=t=>new Date(t).toLocaleString('et-EE',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+const local=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)};
+const days=n=>n===1?'1 päev':n+' päeva';
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'äsja':m<90?m+' min tagasi':m<2880?Math.round(m/60)+' tundi tagasi':Math.round(m/1440)+' päeva tagasi'};
+const parseSG=s=>{s=String(s).trim().replace(',','.');if(!s)return null;let v=+s;if(v>=900&&v<=1200)v/=1000;return v>=.98&&v<=1.2?v:NaN};
+
+// Seadistus sellest brauserist või lingi #s=... osast: j = päeviku kanal, u = kelle leht see on.
+// Kõik muu on kirjetes: p: inimene, k: Kaldur, b: partii, n: märge.
+let cfg=load('cfg',{j:null,u:'mina'}), recs=load('recs',null), dirty=load('dirty',{}), who=null;
+const allDirty=()=>{for(const k in recs)dirty[k]=1;save('dirty',dirty)};
+const readHash=()=>{const m=location.hash.match(/^#s=([\w-]+)/);if(!m)return false;
+  try{const c=JSON.parse(unb64(m[1]));if(!c.j?.ch)return false;
+    // Teise päeviku link: selle brauseri vanad kirjed kuuluvad mujale
+    if(c.j.ch!==cfg.j?.ch){recs={};dirty={};save('recs',recs);save('dirty',dirty)}
+    cfg=c;who=null;save('cfg',c);return true}catch{return false}};
+readHash();
+if(!recs){recs={'p:mina':{n:'Mina',t:.5}};save('recs',recs)}
+const of=y=>Object.entries(recs).filter(([k,v])=>k[0]===y&&!v.x).map(([k,v])=>({...v,id:k.slice(2)}));
+const people=()=>of('p').sort((a,b)=>(b.id===cfg.u)-(a.id===cfg.u)||a.n.localeCompare(b.n,'et'));
+const me=()=>{const P=people();return P.some(p=>p.id===who)?who:P[0]?.id};
+const conf=()=>({j:cfg.j,k:of('k').sort((a,b)=>a.n.localeCompare(b.n,'et'))});
+const mine=()=>conf().k.filter(d=>d.u===me());
+
+// ---- Partiide päevik: iga muudatus on üks kirje eraldi ThingSpeaki kanalis, võidab uusim ----
+let syncErr='', busy=false, timer=0;
+const put=(k,o)=>{o.t=Math.max(Date.now(),(recs[k]?.t||0)+1);recs[k]=o;const ok=save('recs',recs);if(conf().j){dirty[k]=1;save('dirty',dirty);flush()}if(!ok)syncErr='Selles brauseris ei õnnestu salvestada.';showSync()};
+const flush=async()=>{
+  const j=conf().j;if(busy||!j||!j.w)return;const k=Object.keys(dirty)[0];if(!k)return;
+  busy=true;clearTimeout(timer);const r=recs[k],body=new URLSearchParams({api_key:j.w,field1:k,field2:r.t});
+  b64(JSON.stringify(r)).match(/.{1,250}/g).slice(0,6).forEach((p,i)=>body.set('field'+(i+3),p));
+  try{const x=await fetch(API+'/update.json',{method:'POST',body});const y=await x.json().catch(()=>0);
+    if(x.ok&&y&&y.entry_id){syncErr='';if(recs[k].t===r.t)delete dirty[k];save('dirty',dirty)}
+    else if(!x.ok&&x.status!==429)syncErr='Päeviku kanal ei võtnud muudatust vastu. Kontrolli seadetes kirjutusvõtit.';
+  }catch{syncErr='Internetiühendust pole. Muudatus läheb teele, kui ühendus taastub.'}
+  busy=false;showSync();if(Object.keys(dirty).length)timer=setTimeout(flush,syncErr?6e4:16e3);
+};
+const pull=async()=>{
+  const j=conf().j;if(!j)return;
+  const f=(await feeds(j,'results=8000')).feeds;let ch=false;
+  for(const e of f){const k=e.field1,t=+e.field2;if(!/^[bnpk]:\w+$/.test(k||'')||!t||recs[k]?.t>=t)continue;
+    try{const o=JSON.parse(unb64([3,4,5,6,7,8].map(i=>e['field'+i]||'').join('')));recs[k]={...o,t};delete dirty[k];ch=true}catch{}}
+  // Algne nimetu inimene kaob, kui päevikus on juba päris inimesed
+  if(recs['p:mina']?.t===.5&&of('p').length>1&&!of('k').concat(of('b')).some(o=>o.u==='mina')){delete recs['p:mina'];delete dirty['p:mina'];ch=true}
+  if(ch){save('recs',recs);save('dirty',dirty)}
+};
+const showSync=()=>{const n=Object.keys(dirty).length,j=conf().j;
+  $('#sync').textContent=syncErr||(j?(n?'Salvestan… hoia leht veel hetk lahti.':'Kõik on salvestatud.'):batches().length?'Partiid on salvestatud ainult sellesse brauserisse.':'')};
+const batches=()=>of('b').sort((a,b)=>b.s-a.s);
+const notes=id=>DEMO[id]?DEMO[id].notes:Object.entries(recs).filter(([k,v])=>k[0]==='n'&&!v.x&&v.b===id).map(([k,v])=>({...v,k})).sort((a,b)=>b.a-a.a);
+
+// ---- Mõõtmised ----
+const feeds=async(d,q)=>{const r=await fetch(`${API}/channels/${encodeURIComponent(d.ch)}/feeds.json?${q}${d.r?'&api_key='+encodeURIComponent(d.r):''}`);
+  if(!r.ok)throw Error(r.status===404||r.status===400||r.status===401?'Kanalit ei leitud või see on privaatne ja lugemisvõti puudub.':'ThingSpeak ei vastanud.');const j=await r.json();if(!j||!j.feeds)throw Error('Kanalit ei leitud või see on privaatne ja lugemisvõti puudub.');return j};
+const num=v=>v==null||v===''||!isFinite(v)?null:+v;
+// Väljad kanalis järjekorras temperatuur, kalle, tihedus, aku. Kaks Kaldurit mahuvad ühte kanalisse.
+const F0=[4,5,6,7],LAY=[[1,2,3,4],[5,6,7,8],F0],fl=d=>d.f||F0,fn=f=>f[0]+'–'+f[3];
+const conv=(f,d)=>f.map(e=>{const[T,a,s,V]=fl(d).map(i=>num(e['field'+i]));return{t:Date.parse(e.created_at),T:T>-20&&T<85?T:null,a,g:s>.98&&s<1.2?s:null,v:V}}).filter(p=>p.a!=null||p.T!=null||p.g!=null);
+const utc=t=>encodeURIComponent(new Date(t).toISOString().slice(0,19).replace('T',' '));
+const range=async(d,a,b)=>{const f=(await feeds(d,`start=${utc(a)}&end=${utc(b)}`)).feeds;
+  if(f.length>=8000&&b-a>H){const m=(a+b)/2;return(await Promise.all([range(d,a,m),range(d,m+1000,b)])).flat()}return conv(f,d)};
+const cache={};// partii id -> {p, upto, key}
+const getBatch=async b=>{
+  if(DEMO[b.id])return DEMO[b.id].p;
+  const d=dev(b.k);if(!d)throw Error('Selle partii Kaldurit pole enam seadetes.');
+  const end=b.e||Date.now(),key=[d.ch,fl(d),b.s,b.e].join();let c=cache[b.id];
+  if(!c||c.key!==key)c=cache[b.id]={key,p:[],upto:b.s};
+  if(b.e&&c.done)return c.p;
+  const from=c.upto,parts=[];for(let a=from;a<end;a+=14*D)parts.push(range(d,a,Math.min(end,a+14*D-1000)));
+  const add=(await Promise.all(parts)).flat(),L=last(c.p)?.t||0;
+  c.p=c.p.concat(add.filter(x=>x.t>L));c.upto=last(c.p)?.t||b.s;c.done=!!b.e;return c.p};
+const latest={};
+const getLatest=async d=>{const p=conv((await feeds(d,'results=500')).feeds,d);return latest[d.id]=last(p)||null};
+const dev=id=>conf().k.find(d=>d.id===id);
+
+// ---- Mida näit tähendab ----
+const state=(b,p)=>{
+  const G=p.filter(x=>x.g!=null),now=b.e||Date.now(),l=last(p),r={l,n:Math.max(1,Math.ceil((now-b.s)/D))};
+  const tail=(a,z)=>med(G.filter(x=>x.t>a&&x.t<=z).map(x=>x.g));
+  r.og=b.og||(G.length?med(G.slice(0,12).map(x=>x.g)):null);
+  const L=last(G)?.t;r.g=L?tail(L-3*H,L):null;if(b.sum){r.og??=b.sum.og;r.g??=b.sum.g}
+  r.abv=abv(r.og,r.g);r.T=last(p.filter(x=>x.T!=null))?.T??null;r.v=last(p.filter(x=>x.v!=null))?.v??null;
+  const early=L?tail(L-48*H,L-36*H):null,late=L?tail(L-12*H,L):null;
+  r.stable=early!=null&&late!=null&&Math.abs(early-late)<=.001;
+  r.old=l&&Date.now()-l.t>3*H;
+  if(b.e)r.say='Lõpetatud '+day(b.e);
+  else if(!l)r.say='Ootan Kalduri esimest mõõtmist.';
+  else if(r.old)r.say=`Kaldur pole andmeid saatnud: viimane mõõtmine oli ${ago(l.t)}. Kontrolli akut ja WiFit.`;
+  else if(r.g==null)r.say='Temperatuur tuleb kohale, aga tihedust pole. Kaldur vajab kalibreerimist.';
+  else if(r.stable&&r.og-r.g>=.005)r.say=b.fg&&r.g>b.fg+.004?`Tihedus seisab juba 2 päeva, aga siht ${sg(b.fg)} pole käes.`:'Tihedus on 2 päeva püsinud. Käärimine paistab lõppenud. Mõõda enne villimist hüdromeetriga üle.';
+  else if(r.og-r.g<.003)r.say='Käärimine pole veel märgatavalt alanud.';
+  else r.say='Käärib.';
+  return r};
+const batt=v=>v==null?'–':v<3.5?'Lae akut':v<3.7?'Varsti laadida':'Korras';
+
+// ---- Pildid ----
+let idn=0;
+const tube=a=>{const r=Math.max(8,Math.min(88,a??35)),i='c'+(++idn);return `<svg viewBox="0 0 360 250" role="img" aria-label="Kaldur õlles, kalle ${a==null?'teadmata':Math.round(a)+' kraadi'}">
+<defs><clipPath id="${i}"><rect x="22" y="14" width="316" height="226" rx="26"/></clipPath></defs>
+<g clip-path="url(#${i})"><rect width="360" height="250" fill="var(--foam)" opacity=".5"/><rect y="92" width="360" height="160" fill="var(--deep)"/>
+<g transform="translate(180 118) rotate(${r})"><rect x="-20" y="-72" width="40" height="20" rx="4" fill="#23170a"/><path d="M-17-52h34v104l-13 24h-8l-13-24z" fill="#fff" opacity=".93"/><path d="M6-52h11v104l-9 17z" fill="#d9cfbd"/><rect x="-10" y="-40" width="17" height="34" rx="2" fill="#1f7a4d"/><rect x="-10" y="2" width="17" height="44" rx="3" fill="#5a6b7d"/></g>
+<path d="M0 96q22-16 45 0t45 0 45 0 45 0 45 0 45 0 45 0 45 0V250H0z" fill="var(--deep)" opacity=".55"/>
+<g fill="var(--foam)"><circle cx="70" cy="190" r="5"/><circle cx="96" cy="150" r="3.5"/><circle cx="288" cy="205" r="6"/><circle cx="268" cy="160" r="4"/><circle cx="140" cy="222" r="4"/><circle cx="232" cy="226" r="3"/></g></g>
+<rect x="22" y="14" width="316" height="226" rx="26" fill="none" stroke="var(--onbeer)" stroke-width="5"/></svg>`};
+
+const hero=(b,p,err,full)=>{const r=state(b,p||[]);
+ return `<div class="hero"><div class="w"><div><h2>${full?esc(b.n):`<button class="name" data-open="${esc(b.id)}">${esc(b.n)}</button>`} ${b.demo?'<span class="tag">Näidis</span>':''}</h2><p>${esc(b.y||'')}${b.y?', ':''}${b.e?'kestis '+days(r.n):r.n+'. päev'}</p>
+ <div class="big">${sg(r.g)}</div><p>tihedus (SG)</p></div>${tube(r.l?.a)}
+ <p class="say" style="grid-column:1/-1">${err?esc(err):p?esc(r.say):'Laen mõõtmisi…'}</p>
+ <div class="nums"><div><b>${c1(r.T)} °C</b><span>temperatuur</span></div><div><b>${c1(r.abv)} %</b><span>alkohol praegu</span></div><div><b>${sg(r.og)}</b><span>algtihedus</span></div><div>${b.e?`<b>${sg(b.fg)}</b><span>sihttihedus</span>`:`<b>${batt(r.v)}</b><span>aku${r.v?', '+r.v.toFixed(2).replace('.',',')+' V':''}</span>`}</div></div>
+ ${full?`<div class="act">${b.demo?'':`${b.e?'<button data-reopen>Ava uuesti</button>':'<button data-end>Lõpeta partii</button>'}<button data-edit>Muuda</button><button data-del>Kustuta</button>`}<button data-back>Tagasi</button></div>`:''}</div></div>`};
+
+// ---- Graafik ----
+const thin=(p,k)=>{const q=p.filter(x=>x[k]!=null);if(!q.length)return[];const step=Math.max(H,(last(q).t-q[0].t)/300),o=[];let cur=[],e=0;
+  for(const x of q){if(!cur.length||x.t<e)cur.push(x);else{o.push(cur);cur=[x]}if(cur.length===1)e=x.t+step}o.push(cur);
+  return o.map(c=>({t:c[c.length>>1].t,v:med(c.map(x=>x[k]))}))};
+const chart=(el,q,o)=>{
+  const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),W=svg.clientWidth,Ht=240,l=52,r=14,t=18,b=28;if(!W||!q.length)return;
+  let lo=Math.min(...q.map(x=>x.v)),hi=Math.max(...q.map(x=>x.v));if(o.goal){lo=Math.min(lo,o.goal);hi=Math.max(hi,o.goal)}
+  const steps=o.steps,sp=Math.max(hi-lo,steps[0]*2),st=steps.find(s=>sp/s<=5)||last(steps);lo=Math.floor(lo/st+1e-6)*st;hi=Math.ceil(hi/st-1e-6)*st;if(hi-lo<st)hi=lo+st;
+  const t0=o.t0,t1=Math.max(o.t1,t0+H),X=v=>l+(v-t0)/(t1-t0)*(W-l-r),Y=v=>t+(hi-v)/(hi-lo)*(Ht-t-b);
+  let g='';for(let v=lo;v<=hi+st/9;v+=st)g+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${l-8}" y="${Y(v)+4}" text-anchor="end">${o.f(v)}</text>`;
+  const nd=(t1-t0)/D,ds=[1,2,3,5,7,14,28,56].find(s=>nd/s<=W/75)||90,d0=new Date(t0);d0.setHours(24,0,0,0);
+  if(nd>=1.2)for(let d=new Date(d0);+d<t1;d.setDate(d.getDate()+ds))if(X(+d)<W-28)g+=`<text x="${X(+d)}" y="${Ht-6}" text-anchor="middle">${d.getDate()}.${d.getMonth()+1}</text>`;
+  if(nd<1.2)g+=`<text x="${l}" y="${Ht-6}">${dt(t0)}</text><text x="${W-r}" y="${Ht-6}" text-anchor="end">${dt(t1)}</text>`;
+  for(const n of o.notes)if(n.a>=t0&&n.a<=t1)g+=`<line x1="${X(n.a)}" x2="${X(n.a)}" y1="${t}" y2="${Ht-b}" stroke="var(--mut)" stroke-dasharray="2 4"/><circle cx="${X(n.a)}" cy="${t-6}" r="4.5" fill="var(--ink)"/>`;
+  if(o.goal)g+=`<line x1="${l}" x2="${W-r}" y1="${Y(o.goal)}" y2="${Y(o.goal)}" stroke="var(--ink)" stroke-dasharray="6 5"/><text x="${l+6}" y="${Y(o.goal)-6}">siht ${o.f(o.goal)}</text>`;
+  let d='',pt=-1e15;for(const x of q){d+=(x.t-pt>6*H?'M':'L')+X(x.t).toFixed(1)+' '+Y(x.v).toFixed(1);pt=x.t}
+  svg.setAttribute('viewBox',`0 0 ${W} ${Ht}`);
+  svg.innerHTML=g+`<path d="${d}" fill="none" stroke="${o.c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><g class="h" hidden><line y1="${t}" y2="${Ht-b}" stroke="var(--mut)"/><circle r="5" fill="${o.c}" stroke="var(--bg)" stroke-width="2"/></g>`;
+  const h=svg.querySelector('.h');h.style.display='none';
+  svg.onpointermove=svg.onpointerdown=e=>{const x=e.clientX-svg.getBoundingClientRect().left;let m=q[0];for(const y of q)if(Math.abs(X(y.t)-x)<Math.abs(X(m.t)-x))m=y;
+    h.style.display='';h.firstChild.setAttribute('x1',X(m.t));h.firstChild.setAttribute('x2',X(m.t));h.lastChild.setAttribute('cx',X(m.t));h.lastChild.setAttribute('cy',Y(m.v));
+    tip.hidden=false;tip.textContent=o.f(m.v)+(o.u||'')+', '+dt(m.t);tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,X(m.t)-tip.offsetWidth/2))+'px'};
+  svg.onpointerleave=()=>{h.style.display='none';tip.hidden=true}};
+
+// ---- Vaated ----
+let view=null, drawCharts=()=>{};
+const chartRO=new ResizeObserver(()=>drawCharts());
+const go=id=>{view=id;scrollTo(0,0);render()};
+const list=()=>{const b=batches();return b.length||cfg.j?b.filter(x=>x.u===me()):Object.values(DEMO).map(d=>d.b)};
+let run=0;
+const render=async()=>{
+  const my=++run,all=list(),b=view&&all.find(x=>x.id===view);showSync();chartRO.disconnect();
+  $('#new').hidden=!!b;$('#title').innerHTML=b?'<button class="t" id="back" style="color:inherit">Kõik partiid</button>':'Õllepartiid';
+  const P=people();$('#who').innerHTML=b||P.length<2?'':P.map(p=>`<button data-w="${esc(p.id)}" aria-pressed="${p.id===me()}">${esc(p.n)}</button>`).join('');
+  document.querySelectorAll('[data-w]').forEach(e=>e.onclick=()=>{who=e.dataset.w;render()});
+  if(b){$('#back').onclick=()=>go(null);return detail(b,my)}
+  view=null;const act=all.filter(x=>!x.e),done=all.filter(x=>x.e),errs={},pts={};
+  const draw=()=>{if(my!==run)return;const free=mine().filter(d=>!act.some(a=>a.k===d.id));idn=0;
+    $('#main').innerHTML=(cfg.j&&!P.length?'<div class="hero"><div class="w"><p class="say" style="grid-column:1/-1">Laen partiisid…</p></div></div>':act.length?act.map(a=>hero(a,pts[a.id],errs[a.id])).join(''):`<div class="hero"><div class="w"><div><h2>Praegu ei käärita midagi</h2><p class="say">${mine().length?'Pane Kaldur virdesse ja vajuta „Lisa uus partii“.':'Kaldurit pole veel lisatud. Seda saab teha seadetes.'}</p></div>${tube(60)}</div></div>`)
+    +`<div class="w">${free.length?`<section><h2>Vabad Kaldurid</h2>${free.map(d=>{const l=latest[d.id];return `<div class="row"><b>${esc(d.n)}</b><span>${errs[d.id]?esc(errs[d.id]):l===undefined?'Laen…':l?`${c1(l.T)} °C, aku ${batt(l.v).toLowerCase()}, mõõdetud ${ago(l.t)}`:'Viimasel ajal pole andmeid saatnud'}</span></div>`}).join('')}</section>`:''}
+    ${done.length?`<section><h2>Lõpetatud partiid</h2>${done.map(x=>`<button class="row" data-open="${esc(x.id)}"><b>${esc(x.n)}${x.demo?' <span class="tag">Näidis</span>':''}</b><span>${day(x.s)}${x.sum?.g?`, ${sg(x.sum.og)} → ${sg(x.sum.g)}, ${c1(abv(x.sum.og,x.sum.g))} %`:''}</span></button>`).join('')}</section>`:''}</div>`;
+    document.querySelectorAll('[data-open]').forEach(e=>e.onclick=()=>go(e.dataset.open))};
+  act.forEach(a=>{if(cache[a.id])pts[a.id]=cache[a.id].p});draw();
+  await Promise.all([...act.map(a=>getBatch(a).then(p=>pts[a.id]=p,e=>errs[a.id]=why(e))),...mine().filter(d=>!act.some(a=>a.k===d.id)).map(d=>getLatest(d).catch(e=>errs[d.id]=why(e)))]);draw()};
+let blocked=false;addEventListener('securitypolicyviolation',e=>{if(e.blockedURI.includes('thingspeak'))blocked=true});
+const why=e=>blocked?'Selles eelvaates otseandmeid ei näe':e instanceof TypeError?'Internetiühendust pole või ThingSpeak ei vasta':e.message;
+
+const detail=async(b,my)=>{
+  let p=cache[b.id]?.p,err='';
+  const draw=()=>{if(my!==run)return;const typed=$('#nt')?.value||'',N=notes(b.id),P=p||[],G=thin(P,'g'),T=thin(P,'T');idn=0;
+    const by={};P.forEach(x=>{const k=new Date(x.t).setHours(0,0,0,0);(by[k]??=[]).push(x)});
+    $('#main').innerHTML=hero(b,p,err,true)+`<div class="w">
+    ${G.length?'<div class="chart" id="cg"><h2>Tihedus</h2><svg role="img" aria-label="Tiheduse graafik"></svg><div class="tip" hidden></div></div>':''}
+    ${T.length?'<div class="chart" id="ct"><h2>Temperatuur, °C</h2><svg role="img" aria-label="Temperatuuri graafik"></svg><div class="tip" hidden></div></div>':''}
+    ${P.length?`<details><summary>Näita päevade kaupa</summary><table><tr><th>Päev</th><th>Tihedus</th><th>°C</th></tr>${Object.keys(by).sort((a,z)=>z-a).map(k=>`<tr><td>${day(+k)}</td><td>${sg(med(by[k].filter(x=>x.g!=null).map(x=>x.g)))}</td><td>${c1(med(by[k].filter(x=>x.T!=null).map(x=>x.T)))}</td></tr>`).join('')}</table></details>`:''}
+    <section><h2>Märkmed</h2>${b.demo?'':`<form id="nf"><label for="nt">Uus märge<textarea id="nt" rows="2" maxlength="350" placeholder="Näiteks: lisasin humalat"></textarea></label><div><button class="p">Salvesta märge</button></div></form><br>`}
+    ${N.map(n=>`<div class="row"><div>${esc(n.x1)}<br><span>${dt(n.a)}</span></div>${b.demo?'':`<button class="t" data-nd="${esc(n.k)}">Kustuta</button>`}</div>`).join('')||'<p class="mut">Märkmeid veel pole.</p>'}</section></div>`;
+    const t1=b.e||Math.max(Date.now(),last(P)?.t||0);
+    drawCharts=()=>{if($('#cg'))chart($('#cg'),G,{t0:b.s,t1,notes:N,goal:b.fg,c:'var(--sg)',f:sg,steps:[.002,.005,.01,.02,.05]});if($('#ct'))chart($('#ct'),T,{t0:b.s,t1,notes:N,c:'var(--temp)',f:v=>c1(v),u:' °C',steps:[.5,1,2,5,10,20]})};
+    document.querySelectorAll('.chart').forEach(e=>chartRO.observe(e));drawCharts();
+    if($('#nt'))$('#nt').value=typed;
+    $('[data-back]').onclick=()=>go(null);
+    if(b.demo)return;
+    $('#nf').onsubmit=e=>{e.preventDefault();const v=$('#nt').value.trim();if(!v)return;$('#nt').value='';put('n:'+uid(),{b:b.id,a:Date.now(),x1:v});render()};
+    document.querySelectorAll('[data-nd]').forEach(e=>e.onclick=()=>ask('Kas kustutan märkme?','Kustuta',()=>put(e.dataset.nd,{b:b.id,x:1})));
+    $('[data-edit]').onclick=()=>edit(b);
+    $('[data-del]').onclick=()=>ask(`Kas kustutan partii „${b.n}“? Seda ei saa tagasi võtta.`,'Kustuta',()=>{put('b:'+b.id,{x:1});view=null});
+    const strip=({id,t,...o})=>o;
+    if($('[data-end]'))$('[data-end]').onclick=()=>ask(`Kas lõpetan partii „${b.n}“? Selle Kalduri saab siis panna uude partiisse.`,'Lõpeta partii',()=>{const r=state(b,P);put('b:'+b.id,{...strip(b),e:Date.now(),sum:{og:r.og,g:r.g}});view=null});
+    if($('[data-reopen]'))$('[data-reopen]').onclick=()=>{const o=batches().find(x=>x.k===b.k&&!x.e);if(o)return ask(`Kaldur on praegu partiis „${o.n}“. Lõpeta enne see.`,'Selge',()=>{});const{e,sum,...o2}=strip(b);put('b:'+b.id,o2);render()}};
+  draw();try{p=await getBatch(b)}catch(e){err=why(e)}draw()};
+
+// ---- Aknad ----
+const dlg=$('#dlg'),show=h=>{dlg.innerHTML=h;dlg.querySelectorAll('[data-x]').forEach(e=>e.onclick=()=>dlg.close());if(!dlg.open)dlg.showModal()};
+const ask=(q,yes,fn)=>{show(`<h3>${esc(q)}</h3><br><div class="btns"><button class="p" id="yes">${esc(yes)}</button><button data-x>Tagasi</button></div>`);$('#yes').onclick=()=>{dlg.close();fn();render()}};
+const edit=b=>{const K=conf().k.filter(d=>d.u===(b?b.u:me())),A=batches().filter(x=>!x.e&&x.id!==b?.id);
+  if(!K.length)return settings();
+  show(`<form id="ef"><h2>${b?'Muuda partiid':'Uus partii'}</h2>
+  <label for="en">Õlle nimi<input id="en" maxlength="60" required value="${esc(b?.n)}"></label>
+  <label for="ey">Stiil <small>Võib tühjaks jätta</small><input id="ey" maxlength="60" value="${esc(b?.y)}"></label>
+  <label for="ek">Milline Kaldur on virdes?<select id="ek">${K.map(d=>{const u=A.find(a=>a.k===d.id);return `<option value="${esc(d.id)}" ${b?.k===d.id?'selected':''} ${u&&!b?.e?'disabled':''}>${esc(d.n)}${u?` (partiis „${esc(u.n)}“)`:''}</option>`}).join('')}</select></label>
+  <label for="es">Millal Kaldur virdesse läks?</label><div class="when" style="margin-top:-10px"><input id="es" type="datetime-local" required value="${local(b?.s||Date.now())}" max="${local(Date.now()+6e4)}"><button type="button" id="eok">OK</button></div>
+  <div class="two"><label for="eo">Algtihedus <small>Tühjalt võetakse Kaldurist</small><input id="eo" inputmode="decimal" placeholder="1.050" value="${b?.og?sg(b.og):''}"></label>
+  <label for="eg">Sihttihedus <small>Võib tühjaks jätta</small><input id="eg" inputmode="decimal" placeholder="1.010" value="${b?.fg?sg(b.fg):''}"></label></div>
+  <p class="err" id="ee"></p><div class="btns"><button class="p">Salvesta</button><button type="button" data-x>Tagasi</button></div></form>`);
+  $('#eok').onclick=()=>{$('#es').blur();$('#eo').focus({preventScroll:true})};
+  $('#ef').onsubmit=e=>{e.preventDefault();const og=parseSG($('#eo').value),fg=parseSG($('#eg').value),s=+new Date($('#es').value),n=$('#en').value.trim(),k=$('#ek').value;
+    const er=!n?'Kirjuta õlle nimi.':!k?'Kõik Kaldurid on kasutusel. Lõpeta enne mõni partii.':Number.isNaN(og)||Number.isNaN(fg)?'Tihedus peab olema kujul 1.050.':!s||s>Date.now()+12e4?'Kuupäev ei saa olla tulevikus.':b?.e&&s>=b.e?'Algus peab olema enne lõppu.':'';
+    if(er)return $('#ee').textContent=er;
+    const id=b?.id||uid(),o={n,u:b?.u||me(),y:$('#ey').value.trim(),k,s,og,fg};if(b?.e){o.e=b.e;o.sum={...b.sum,...(og?{og}:{})}}
+    put('b:'+id,o);dlg.close();if(b)render();else go(id)}};
+const setJ=j=>{const jn=j&&j.ch!==cfg.j?.ch;cfg={...cfg,j};save('cfg',cfg);if(jn)allDirty();if(!j){dirty={};save('dirty',dirty)}
+  if(/^#s=/.test(location.hash))history.replaceState(null,'',j?'#s='+b64(JSON.stringify(cfg)):location.pathname)};
+const linkFor=u=>location.href.split('#')[0]+'#s='+b64(JSON.stringify({j:cfg.j,u}));
+const settings=()=>{const c=conf(),J=c.j||{},P=people();
+  show(`<h2>Seaded</h2><p class="mut">Neid läheb vaja ainult ülespanekul.</p>
+  <details open><summary>Inimesed ja nende lingid</summary><p class="mut">${J.ch?'Link avab lehe kohe õige inimese partiidega. Lingis on päeviku võtmed: kes lingi saab, näeb ja saab muuta kõigi partiisid.':'Lingid tekivad siis, kui partiide päevik on seadistatud.'}</p>
+  ${P.map(p=>`<div class="row"><input aria-label="Nimi" id="pn-${esc(p.id)}" data-pn="${esc(p.id)}" maxlength="30" value="${esc(p.n)}" style="flex:1 1 150px;width:auto">${J.ch?`<button data-pl="${esc(p.id)}">Kopeeri link</button>`:''}<button class="t" data-pd="${esc(p.id)}">Eemalda</button></div>`).join('')}
+  <input id="lk" readonly hidden aria-label="Link"><p class="err" id="pe"></p><button id="pa">Lisa inimene</button></details>
+  <details open><summary>Kaldurid</summary>${c.k.map(d=>`<div class="row"><div><b>${esc(d.n)}</b><br><span>${esc(P.find(p=>p.id===d.u)?.n||'Omanikuta')}, kanal ${esc(d.ch)}, väljad ${esc(fn(fl(d)))}</span></div><button class="t" data-kd="${esc(d.id)}">Eemalda</button></div>`).join('')}
+  <details><summary>Lisa Kaldur</summary><form id="kf"><div class="two"><label for="kn">Nimi<input id="kn" maxlength="30" required></label><label for="ku">Kelle oma<select id="ku">${P.map(p=>`<option value="${esc(p.id)}" ${p.id===me()?'selected':''}>${esc(p.n)}</option>`).join('')}</select></label><label for="kc">Kanali number<input id="kc" inputmode="numeric" pattern="[0-9]+" required></label><label for="kf4">Väljad <small>Temperatuur, kalle, tihedus, aku</small><select id="kf4">${LAY.map((f,i)=>`<option value="${i}">${fn(f)}</option>`).join('')}</select></label><label for="kr">Lugemisvõti <small>Ainult privaatsel kanalil</small><input id="kr" maxlength="20" autocomplete="off"></label></div><p class="err" id="ke"></p><div><button class="p">Kontrolli ja lisa</button></div></form></details></details>
+  <details><summary>Partiide päevik ${J.ch?'(kanal '+esc(J.ch)+')':'(seadistamata)'}</summary><form id="jf"><p class="mut">Eraldi tühi ThingSpeaki kanal, kus kõik 8 välja on sisse lülitatud. Üks kanal on kõigi peale. Siis on partiid samad igas telefonis ja arvutis.</p><div class="two"><label for="jc">Kanali number<input id="jc" inputmode="numeric" pattern="[0-9]*" value="${esc(J.ch)}"></label><label for="jw">Kirjutusvõti<input id="jw" maxlength="20" autocomplete="off" value="${esc(J.w)}"></label></div><label for="jr">Lugemisvõti <small>Ainult privaatsel kanalil</small><input id="jr" maxlength="20" autocomplete="off" value="${esc(J.r)}"></label><p class="err" id="je"></p><div><button class="p">Salvesta päevik</button></div></form></details><br><button data-x class="p">Valmis</button>`);
+  const each=(a,f)=>dlg.querySelectorAll(`[data-${a}]`).forEach(e=>f(e,e.getAttribute('data-'+a))),bare=({id,t,...o})=>o;
+  each('pn',(e,id)=>e.onchange=()=>{const n=e.value.trim();if(!n)return e.value=recs['p:'+id].n;put('p:'+id,{n});render()});
+  each('pd',(e,id)=>e.onclick=()=>{if(c.k.some(d=>d.u===id)||batches().some(b=>b.u===id))return $('#pe').textContent='Sellel inimesel on Kaldureid või partiisid. Eemalda enne need.';if(P.length<2)return $('#pe').textContent='Vähemalt üks inimene peab jääma.';put('p:'+id,{x:1});settings();render()});
+  each('pl',(e,id)=>e.onclick=async()=>{const l=linkFor(id);try{await navigator.clipboard.writeText(l);e.textContent='Kopeeritud'}catch{const f=$('#lk');f.hidden=false;f.value=l;f.select()}});
+  $('#pa').onclick=()=>{const id=uid();put('p:'+id,{n:'Uus inimene'});settings();render();$('#pn-'+id).select()};
+  each('kd',(e,id)=>e.onclick=()=>{const u=batches().find(b=>b.k===id);if(u&&!u.e)return ask(`Kaldur on partiis „${u.n}“. Lõpeta enne see.`,'Selge',()=>{});
+    ask(u?'Kas eemaldan Kalduri? Selle vanade partiide graafikuid siis enam ei näe.':'Kas eemaldan Kalduri?','Eemalda',()=>put('k:'+id,{x:1}))});
+  $('#kf').onsubmit=async e=>{e.preventDefault();const d={n:$('#kn').value.trim(),u:$('#ku').value,ch:+$('#kc').value,f:LAY[$('#kf4').value],r:$('#kr').value.trim()},er=$('#ke');er.textContent='Kontrollin…';
+    const u=c.k.find(k=>k.ch===d.ch&&fl(k).some(i=>d.f.includes(i)));if(u)return er.textContent=`Neid välju kasutab juba ${u.n}. Vali teised väljad.`;if(J.ch===d.ch)return er.textContent='See on partiide päeviku kanal.';
+    try{await feeds(d,'results=1')}catch(x){return er.textContent=why(x)}put('k:'+uid(),d);settings();render()};
+  $('#jf').onsubmit=async e=>{e.preventDefault();const j={ch:+$('#jc').value,w:$('#jw').value.trim(),r:$('#jr').value.trim()},er=$('#je');
+    if(!j.ch){setJ(null);settings();return render()}
+    if(c.k.some(d=>d.ch===j.ch))return er.textContent='See on Kalduri kanal. Tee päevikule eraldi kanal.';if(!j.w)return er.textContent='Kirjutusvõti on puudu.';
+    er.textContent='Kontrollin…';try{const f=await feeds(j,'results=1');for(let i=1;i<9;i++)if(!f.channel['field'+i])return er.textContent=`Kanalis on väli ${i} välja lülitatud. Lülita kõik 8 sisse.`;
+    if(f.feeds.some(x=>!/^[bnpk]:/.test(x.field1||'')))return er.textContent='Selles kanalis on juba muid andmeid. Tee uus tühi kanal.'}catch(x){return er.textContent=why(x)}
+    setJ(j);await pull().catch(()=>{});flush();settings();render()}};
+$('#new').onclick=()=>edit();$('#set').onclick=settings;
+
+// ---- Näidis, kuni päris partiisid pole ----
+const DEMO=(()=>{const mk=(id,b,o,f,n,mid)=>{const p=[];for(let t=b.s;t<=(b.e||Date.now());t+=15*6e4){const d=(t-b.s)/D,z=Math.sin(t/7e5)*.0004+Math.sin(t/2.3e6)*.0003,g=f+(o-f)/(1+Math.exp((d-mid)*1.7))*(1+Math.exp(-mid*1.7))+z;
+    p.push({t,g,T:19+2.1*Math.exp(-((d-mid)**2)/2.5)+Math.sin(d*6.28)*.25,a:25+(g-1)*760,v:4.1-d*.018})}return{b:{id,demo:1,k:'-',...b},p,notes:n}};
+  const N=Date.now();return{
+  demo1:mk('demo1',{n:'Jaanuari pale ale',y:'Pale ale',s:N-4.4*D,fg:1.011},1.052,1.011,[{a:N-1.2*D,x1:'Lisasin 30 g Citra humalat.'},{a:N-4.3*D,x1:'Pärm sisse, virre 19 kraadi.'}],2.9),
+  demo2:mk('demo2',{n:'Jõuluporter',y:'Porter',s:N-34*D,e:N-20*D,fg:1.014,sum:{og:1.061,g:1.014}},1.061,1.014,[{a:N-20.1*D,x1:'Villisin 38 pudelit.'}],3.2)}})();
+
+const tick=async()=>{if(document.hidden)return;await pull().then(()=>{if(!Object.keys(dirty).length)syncErr=''},e=>{syncErr=why(e)});flush();if(document.activeElement?.id!=='nt')render()};
+render();tick();setInterval(tick,3e5);document.addEventListener('visibilitychange',tick);addEventListener('online',tick);
+addEventListener('hashchange',()=>{if(readHash())tick()});
+}
+</script>
+</body>
+</html>
