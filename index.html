@@ -83,47 +83,51 @@ const days=n=>n===1?'1 päev':n+' päeva';
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'äsja':m<90?m+' min tagasi':m<2880?Math.round(m/60)+' tundi tagasi':Math.round(m/1440)+' päeva tagasi'};
 const parseSG=s=>{s=String(s).trim().replace(',','.');if(!s)return null;let v=+s;if(v>=900&&v<=1200)v/=1000;return v>=.98&&v<=1.2?v:NaN};
 
-// Seadistus sellest brauserist või lingi #s=... osast: j = päeviku kanal, u = kelle leht see on.
+// Seadistus sellest brauserist või lingi #s=... osast: j = andmebaas ja võti, u = kelle leht see on.
 // Kõik muu on kirjetes: p: inimene, k: Kaldur, b: partii, n: märge.
 let cfg=load('cfg',{j:null,u:'mina'}), recs=load('recs',null), dirty=load('dirty',{}), who=null;
-const allDirty=()=>{for(const k in recs)dirty[k]=1;save('dirty',dirty)};
+const DB=/^https:\/\/[\w.-]+\.(firebasedatabase\.app|firebaseio\.com)$/;
+if(!cfg.j?.db)cfg.j=null;
 const readHash=()=>{const m=location.hash.match(/^#s=([\w-]+)/);if(!m)return false;
-  try{const c=JSON.parse(unb64(m[1]));if(!c.j?.ch)return false;
-    // Teise päeviku link: selle brauseri vanad kirjed kuuluvad mujale
-    if(c.j.ch!==cfg.j?.ch){recs={};dirty={};save('recs',recs);save('dirty',dirty)}
+  try{const c=JSON.parse(unb64(m[1]));if(!DB.test(c.j?.db)||!/^\w{20,}$/.test(c.j.s))return false;
+    // Teise andmebaasi link: selle brauseri vanad kirjed kuuluvad mujale, varukoopia jääb alles
+    if(c.j.s!==cfg.j?.s){save('recs.old',recs);recs={};dirty={};save('recs',recs);save('dirty',dirty)}
     cfg=c;who=null;save('cfg',c);return true}catch{return false}};
 readHash();
 if(!recs){recs={'p:mina':{n:'Mina',t:.5}};save('recs',recs)}
 const of=y=>Object.entries(recs).filter(([k,v])=>k[0]===y&&!v.x).map(([k,v])=>({...v,id:k.slice(2)}));
 const people=()=>of('p').sort((a,b)=>(b.id===cfg.u)-(a.id===cfg.u)||a.n.localeCompare(b.n,'et'));
 const me=()=>{const P=people();return P.some(p=>p.id===who)?who:P[0]?.id};
-const conf=()=>({j:cfg.j,k:of('k').sort((a,b)=>a.n.localeCompare(b.n,'et'))});
+const conf=()=>({k:of('k').sort((a,b)=>a.n.localeCompare(b.n,'et'))});
 const mine=()=>conf().k.filter(d=>d.u===me());
 
-// ---- Partiide päevik: iga muudatus on üks kirje eraldi ThingSpeaki kanalis, võidab uusim ----
-let syncErr='', busy=false, timer=0;
-const put=(k,o)=>{o.t=Math.max(Date.now(),(recs[k]?.t||0)+1);recs[k]=o;const ok=save('recs',recs);if(conf().j){dirty[k]=1;save('dirty',dirty);flush()}if(!ok)syncErr='Selles brauseris ei õnnestu salvestada.';showSync()};
+// ---- Salvestamine: Firebase Realtime Database, tee olu/<võti>/<kirje>. Sama kirje puhul võidab uusim t ----
+let syncErr='', busy=false, live=false, es=null, timer=0;
+const url=()=>`${cfg.j.db}/olu/${cfg.j.s}.json`;
+const put=(k,o)=>{o.t=Math.max(Date.now(),(recs[k]?.t||0)+1);recs[k]=o;const ok=save('recs',recs);if(cfg.j){dirty[k]=1;save('dirty',dirty);flush()}if(!ok)syncErr='Selles brauseris ei õnnestu salvestada.';showSync()};
+// Saadab alles siis, kui andmebaasi seis on käes: nii ei kirjuta vana seade uuemat üle
 const flush=async()=>{
-  const j=conf().j;if(busy||!j||!j.w)return;const k=Object.keys(dirty)[0];if(!k)return;
-  busy=true;clearTimeout(timer);const r=recs[k],body=new URLSearchParams({api_key:j.w,field1:k,field2:r.t});
-  b64(JSON.stringify(r)).match(/.{1,250}/g).slice(0,6).forEach((p,i)=>body.set('field'+(i+3),p));
-  try{const x=await fetch(API+'/update.json',{method:'POST',body});const y=await x.json().catch(()=>0);
-    if(x.ok&&y&&y.entry_id){syncErr='';if(recs[k].t===r.t)delete dirty[k];save('dirty',dirty)}
-    else if(!x.ok&&x.status!==429)syncErr='Päeviku kanal ei võtnud muudatust vastu. Kontrolli seadetes kirjutusvõtit.';
+  const K=Object.keys(dirty).filter(k=>recs[k]),j=cfg.j;if(busy||!live||!j||!K.length)return;
+  busy=true;clearTimeout(timer);const sent=Object.fromEntries(K.map(k=>[k,recs[k]]));
+  try{const x=await fetch(url(),{method:'PATCH',body:JSON.stringify(sent)});
+    if(x.ok){syncErr='';if(j===cfg.j){for(const k of K)if(recs[k]===sent[k])delete dirty[k];save('dirty',dirty)}}
+    else syncErr='Andmebaas ei võtnud muudatust vastu.';
   }catch{syncErr='Internetiühendust pole. Muudatus läheb teele, kui ühendus taastub.'}
-  busy=false;showSync();if(Object.keys(dirty).length)timer=setTimeout(flush,syncErr?6e4:16e3);
+  busy=false;showSync();if(Object.keys(dirty).length)timer=setTimeout(flush,syncErr?1e4:0);
 };
-const pull=async()=>{
-  const j=conf().j;if(!j)return;
-  const f=(await feeds(j,'results=8000')).feeds;let ch=false;
-  for(const e of f){const k=e.field1,t=+e.field2;if(!/^[bnpk]:\w+$/.test(k||'')||!t||recs[k]?.t>=t)continue;
-    try{const o=JSON.parse(unb64([3,4,5,6,7,8].map(i=>e['field'+i]||'').join('')));recs[k]={...o,t};delete dirty[k];ch=true}catch{}}
-  // Algne nimetu inimene kaob, kui päevikus on juba päris inimesed
+const merge=o=>{let ch=false;
+  for(const[k,v]of Object.entries(o||{})){if(!/^[bnpk]:\w+$/.test(k)||!v?.t||recs[k]?.t>=v.t)continue;recs[k]=v;delete dirty[k];ch=true}
+  // Algne nimetu inimene kaob, kui andmebaasis on juba päris inimesed
   if(recs['p:mina']?.t===.5&&of('p').length>1&&!of('k').concat(of('b')).some(o=>o.u==='mina')){delete recs['p:mina'];delete dirty['p:mina'];ch=true}
-  if(ch){save('recs',recs);save('dirty',dirty)}
-};
-const showSync=()=>{const n=Object.keys(dirty).length,j=conf().j;
-  $('#sync').textContent=syncErr||(j?(n?'Salvestan… hoia leht veel hetk lahti.':'Kõik on salvestatud.'):batches().length?'Partiid on salvestatud ainult sellesse brauserisse.':'')};
+  if(ch){save('recs',recs);save('dirty',dirty)}return ch};
+const connect=()=>{
+  es?.close();live=false;if(!cfg.j)return;const e=es=new EventSource(url());
+  const on=m=>{if(e!==es)return;const{path,data}=JSON.parse(m.data),k=path.slice(1);if(k.includes('/'))return;
+    const ch=merge(k?{[k]:data}:data);if(!live||syncErr){live=true;syncErr=''}flush();showSync();if(ch)render()};
+  e.addEventListener('put',on);e.addEventListener('patch',on);
+  e.onerror=()=>{if(e!==es)return;live=false;syncErr='Andmebaasiga pole ühendust. Proovin uuesti.';showSync();if(e.readyState===2)setTimeout(()=>e===es&&connect(),1e4)}};
+const showSync=()=>{const n=Object.keys(dirty).length,j=cfg.j;
+  $('#sync').textContent=syncErr||(j?(n?'Salvestan…':live?'Kõik on salvestatud.':'Ühendan…'):batches().length?'Partiid on salvestatud ainult sellesse brauserisse.':'')};
 const batches=()=>of('b').sort((a,b)=>b.s-a.s);
 const notes=id=>DEMO[id]?DEMO[id].notes:Object.entries(recs).filter(([k,v])=>k[0]==='n'&&!v.x&&v.b===id).map(([k,v])=>({...v,k})).sort((a,b)=>b.a-a.a);
 
@@ -279,17 +283,17 @@ const edit=b=>{const K=conf().k.filter(d=>d.u===(b?b.u:me())),A=batches().filter
     if(er)return $('#ee').textContent=er;
     const id=b?.id||uid(),o={n,u:b?.u||me(),y:$('#ey').value.trim(),k,s,og,fg};if(b?.e){o.e=b.e;o.sum={...b.sum,...(og?{og}:{})}}
     put('b:'+id,o);dlg.close();if(b)render();else go(id)}};
-const setJ=j=>{const jn=j&&j.ch!==cfg.j?.ch;cfg={...cfg,j};save('cfg',cfg);if(jn)allDirty();if(!j){dirty={};save('dirty',dirty)}
-  if(/^#s=/.test(location.hash))history.replaceState(null,'',j?'#s='+b64(JSON.stringify(cfg)):location.pathname)};
+const setJ=j=>{cfg={...cfg,j,u:me()};save('cfg',cfg);dirty={};if(j)for(const k in recs)dirty[k]=1;save('dirty',dirty);
+  if(/^#s=/.test(location.hash))history.replaceState(null,'',location.pathname);connect()};
 const linkFor=u=>location.href.split('#')[0]+'#s='+b64(JSON.stringify({j:cfg.j,u}));
-const settings=()=>{const c=conf(),J=c.j||{},P=people();
+const settings=()=>{const c=conf(),J=cfg.j,P=people();
   show(`<h2>Seaded</h2><p class="mut">Neid läheb vaja ainult ülespanekul.</p>
-  <details open><summary>Inimesed ja nende lingid</summary><p class="mut">${J.ch?'Link avab lehe kohe õige inimese partiidega. Lingis on päeviku võtmed: kes lingi saab, näeb ja saab muuta kõigi partiisid.':'Lingid tekivad siis, kui partiide päevik on seadistatud.'}</p>
-  ${P.map(p=>`<div class="row"><input aria-label="Nimi" id="pn-${esc(p.id)}" data-pn="${esc(p.id)}" maxlength="30" value="${esc(p.n)}" style="flex:1 1 150px;width:auto">${J.ch?`<button data-pl="${esc(p.id)}">Kopeeri link</button>`:''}<button class="t" data-pd="${esc(p.id)}">Eemalda</button></div>`).join('')}
+  <details open><summary>Inimesed ja nende lingid</summary><p class="mut">${J?'Link avab lehe kohe õige inimese partiidega. Lingis on andmebaasi võti: kes lingi saab, näeb ja saab muuta kõigi partiisid.':'Lingid tekivad siis, kui andmebaas on ühendatud.'}</p>
+  ${P.map(p=>`<div class="row"><input aria-label="Nimi" id="pn-${esc(p.id)}" data-pn="${esc(p.id)}" maxlength="30" value="${esc(p.n)}" style="flex:1 1 150px;width:auto">${J?`<button data-pl="${esc(p.id)}">Kopeeri link</button>`:''}<button class="t" data-pd="${esc(p.id)}">Eemalda</button></div>`).join('')}
   <input id="lk" readonly hidden aria-label="Link"><p class="err" id="pe"></p><button id="pa">Lisa inimene</button></details>
   <details open><summary>Kaldurid</summary>${c.k.map(d=>`<div class="row"><div><b>${esc(d.n)}</b><br><span>${esc(P.find(p=>p.id===d.u)?.n||'Omanikuta')}, kanal ${esc(d.ch)}, väljad ${esc(fn(fl(d)))}</span></div><button class="t" data-kd="${esc(d.id)}">Eemalda</button></div>`).join('')}
   <details><summary>Lisa Kaldur</summary><form id="kf"><div class="two"><label for="kn">Nimi<input id="kn" maxlength="30" required></label><label for="ku">Kelle oma<select id="ku">${P.map(p=>`<option value="${esc(p.id)}" ${p.id===me()?'selected':''}>${esc(p.n)}</option>`).join('')}</select></label><label for="kc">Kanali number<input id="kc" inputmode="numeric" pattern="[0-9]+" required></label><label for="kf4">Väljad <small>Temperatuur, kalle, tihedus, aku</small><select id="kf4">${LAY.map((f,i)=>`<option value="${i}">${fn(f)}</option>`).join('')}</select></label><label for="kr">Lugemisvõti <small>Ainult privaatsel kanalil</small><input id="kr" maxlength="20" autocomplete="off"></label></div><p class="err" id="ke"></p><div><button class="p">Kontrolli ja lisa</button></div></form></details></details>
-  <details><summary>Partiide päevik ${J.ch?'(kanal '+esc(J.ch)+')':'(seadistamata)'}</summary><form id="jf"><p class="mut">Eraldi tühi ThingSpeaki kanal, kus kõik 8 välja on sisse lülitatud. Üks kanal on kõigi peale. Siis on partiid samad igas telefonis ja arvutis.</p><div class="two"><label for="jc">Kanali number<input id="jc" inputmode="numeric" pattern="[0-9]*" value="${esc(J.ch)}"></label><label for="jw">Kirjutusvõti<input id="jw" maxlength="20" autocomplete="off" value="${esc(J.w)}"></label></div><label for="jr">Lugemisvõti <small>Ainult privaatsel kanalil</small><input id="jr" maxlength="20" autocomplete="off" value="${esc(J.r)}"></label><p class="err" id="je"></p><div><button class="p">Salvesta päevik</button></div></form></details><br><button data-x class="p">Valmis</button>`);
+  <details ${J?'':'open'}><summary>Andmebaas ${J?'(ühendatud)':'(ühendamata)'}</summary><form id="jf"><p class="mut">${J?'Partiid on samad igas seadmes, mis on avatud inimese lingiga.':'Firebase Realtime Database’i aadress. Võtme teeb leht ise. Kui andmebaas on juba teises seadmes ühendatud, ava siin hoopis sealt kopeeritud link.'}</p><label for="jd">Aadress<input id="jd" ${J?'readonly':''} required placeholder="https://….firebasedatabase.app" value="${esc(J?.db)}"></label><p class="err" id="je"></p>${J?'':'<div><button class="p">Ühenda</button></div>'}</form></details><br><button data-x class="p">Valmis</button>`);
   const each=(a,f)=>dlg.querySelectorAll(`[data-${a}]`).forEach(e=>f(e,e.getAttribute('data-'+a))),bare=({id,t,...o})=>o;
   each('pn',(e,id)=>e.onchange=()=>{const n=e.value.trim();if(!n)return e.value=recs['p:'+id].n;put('p:'+id,{n});render()});
   each('pd',(e,id)=>e.onclick=()=>{if(c.k.some(d=>d.u===id)||batches().some(b=>b.u===id))return $('#pe').textContent='Sellel inimesel on Kaldureid või partiisid. Eemalda enne need.';if(P.length<2)return $('#pe').textContent='Vähemalt üks inimene peab jääma.';put('p:'+id,{x:1});settings();render()});
@@ -298,14 +302,13 @@ const settings=()=>{const c=conf(),J=c.j||{},P=people();
   each('kd',(e,id)=>e.onclick=()=>{const u=batches().find(b=>b.k===id);if(u&&!u.e)return ask(`Kaldur on partiis „${u.n}“. Lõpeta enne see.`,'Selge',()=>{});
     ask(u?'Kas eemaldan Kalduri? Selle vanade partiide graafikuid siis enam ei näe.':'Kas eemaldan Kalduri?','Eemalda',()=>put('k:'+id,{x:1}))});
   $('#kf').onsubmit=async e=>{e.preventDefault();const d={n:$('#kn').value.trim(),u:$('#ku').value,ch:+$('#kc').value,f:LAY[$('#kf4').value],r:$('#kr').value.trim()},er=$('#ke');er.textContent='Kontrollin…';
-    const u=c.k.find(k=>k.ch===d.ch&&fl(k).some(i=>d.f.includes(i)));if(u)return er.textContent=`Neid välju kasutab juba ${u.n}. Vali teised väljad.`;if(J.ch===d.ch)return er.textContent='See on partiide päeviku kanal.';
+    const u=c.k.find(k=>k.ch===d.ch&&fl(k).some(i=>d.f.includes(i)));if(u)return er.textContent=`Neid välju kasutab juba ${u.n}. Vali teised väljad.`;
     try{await feeds(d,'results=1')}catch(x){return er.textContent=why(x)}put('k:'+uid(),d);settings();render()};
-  $('#jf').onsubmit=async e=>{e.preventDefault();const j={ch:+$('#jc').value,w:$('#jw').value.trim(),r:$('#jr').value.trim()},er=$('#je');
-    if(!j.ch){setJ(null);settings();return render()}
-    if(c.k.some(d=>d.ch===j.ch))return er.textContent='See on Kalduri kanal. Tee päevikule eraldi kanal.';if(!j.w)return er.textContent='Kirjutusvõti on puudu.';
-    er.textContent='Kontrollin…';try{const f=await feeds(j,'results=1');for(let i=1;i<9;i++)if(!f.channel['field'+i])return er.textContent=`Kanalis on väli ${i} välja lülitatud. Lülita kõik 8 sisse.`;
-    if(f.feeds.some(x=>!/^[bnpk]:/.test(x.field1||'')))return er.textContent='Selles kanalis on juba muid andmeid. Tee uus tühi kanal.'}catch(x){return er.textContent=why(x)}
-    setJ(j);await pull().catch(()=>{});flush();settings();render()}};
+  $('#jf').onsubmit=async e=>{e.preventDefault();if(cfg.j)return;const er=$('#je'),db=$('#jd').value.trim().replace(/\/+$/,'');
+    if(!DB.test(db))return er.textContent='Aadress peab olema kujul https://….firebasedatabase.app.';
+    const j={db,s:[...crypto.getRandomValues(new Uint8Array(28))].map(x=>(x%36).toString(36)).join('')};er.textContent='Kontrollin…';
+    try{const x=await fetch(`${db}/olu/${j.s}.json`);if(!x.ok)return er.textContent=x.status===404?'Sellist andmebaasi pole.':'Andmebaasi reeglid ei luba ligipääsu.'}catch{return er.textContent='Andmebaasiga ei saa ühendust.'}
+    setJ(j);settings();render()}};
 $('#new').onclick=()=>edit();$('#set').onclick=settings;
 
 // ---- Näidis, kuni päris partiisid pole ----
@@ -315,9 +318,10 @@ const DEMO=(()=>{const mk=(id,b,o,f,n,mid)=>{const p=[];for(let t=b.s;t<=(b.e||D
   demo1:mk('demo1',{n:'Jaanuari pale ale',y:'Pale ale',s:N-4.4*D,fg:1.011},1.052,1.011,[{a:N-1.2*D,x1:'Lisasin 30 g Citra humalat.'},{a:N-4.3*D,x1:'Pärm sisse, virre 19 kraadi.'}],2.9),
   demo2:mk('demo2',{n:'Jõuluporter',y:'Porter',s:N-34*D,e:N-20*D,fg:1.014,sum:{og:1.061,g:1.014}},1.061,1.014,[{a:N-20.1*D,x1:'Villisin 38 pudelit.'}],3.2)}})();
 
-const tick=async()=>{if(document.hidden)return;await pull().then(()=>{if(!Object.keys(dirty).length)syncErr=''},e=>{syncErr=why(e)});flush();if(document.activeElement?.id!=='nt')render()};
-render();tick();setInterval(tick,3e5);document.addEventListener('visibilitychange',tick);addEventListener('online',tick);
-addEventListener('hashchange',()=>{if(readHash())tick()});
+const tick=()=>{if(!document.hidden&&document.activeElement?.id!=='nt')render()};
+render();connect();setInterval(tick,3e5);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){connect();tick()}});addEventListener('online',()=>{connect();tick()});
+addEventListener('hashchange',()=>{if(readHash()){connect();render()}});
 }
 </script>
 </body>
