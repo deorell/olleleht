@@ -5,6 +5,7 @@
 <title>Õllepartiid</title>
 <meta name="claude:search" content="Eestikeelne õllepartiide päevik. Näitab käärimise tihedust, temperatuuri, alkoholi ja aku seisu Kalduri ehk ujuva hüdromeetri andmetest, lubab partiisid lisada, lõpetada ja märkmeid teha. Homebrew fermentation tracker, Tilt or iSpindel style dashboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
 <style>
@@ -36,7 +37,6 @@ button.bad{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5}
 .nums{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px;border-top:2px solid currentColor;padding-top:14px}
 .nums b{display:block;font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}.nums span{font-size:15px}
 .act{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
-.tag{display:inline-block;font-size:14px;font-weight:600;border:1.5px solid currentColor;border-radius:6px;padding:0 8px;vertical-align:middle}
 nav{display:flex;flex-wrap:wrap;gap:8px;width:100%}nav:empty{display:none}nav button{color:inherit;border-color:currentColor}nav [aria-pressed=true]{background:var(--btn);color:var(--onbtn);border-color:var(--btn)}
 section{padding-block:28px 6px}section>h2{margin-bottom:10px}
 .row{display:flex;gap:4px 18px;flex-wrap:wrap;justify-content:space-between;align-items:center;border-top:1px solid var(--rule);padding:12px 0;width:100%;text-align:left;border-radius:0;font-weight:400;border-inline:0;border-bottom:0;color:var(--ink)}
@@ -57,19 +57,23 @@ footer{padding-block:34px;color:var(--mut)}footer .w{display:flex;flex-wrap:wrap
 </style>
 </head>
 <body>
-<header><div class="w"><h1 id="title">Õllepartiid</h1><button class="p" id="new">Lisa uus partii</button><nav id="who" aria-label="Kelle partiid"></nav></div></header>
+<header><div class="w"><h1 id="title">Õllepartiid</h1><button class="p" id="new" hidden>Lisa uus partii</button><nav id="who" aria-label="Kelle partiid"></nav></div></header>
 <main id="main"></main>
-<footer><div class="w"><span id="sync" role="status"></span><button class="t" id="set">Seaded</button></div></footer>
+<footer><div class="w"><span id="sync" role="status"></span><span><button class="t" id="set" hidden>Seaded</button> <button class="t" id="out" hidden>Logi välja</button></span></div></footer>
 <dialog id="dlg"></dialog>
-<script>
+<script type="module">
+import{initializeApp}from'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
+import*as A from'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
+import*as B from'https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js';
 {
+// Need väärtused on avalikud. Ligipääsu piiravad andmebaasi reeglid ja Google'i sisselogimine.
+const app=initializeApp({apiKey:'AIzaSyDVYxr6H1apWSNMID4WYbFwapLOHl8n9QI',authDomain:'olleleht.firebaseapp.com',databaseURL:'https://olleleht-default-rtdb.europe-west1.firebasedatabase.app',projectId:'olleleht',appId:'1:1023671024542:web:e40ac6729c59cc3099b48f'});
+const auth=A.getAuth(app),db=B.getDatabase(app);auth.languageCode='et';
 const API='https://api.thingspeak.com', H=36e5, D=864e5;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('olu.'+k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem('olu.'+k,JSON.stringify(v));return true}catch{return false}};
-const b64=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const unb64=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(s[(n-1)>>1]+s[n>>1])/2:null};
 const last=a=>a[a.length-1];
@@ -83,53 +87,56 @@ const days=n=>n===1?'1 päev':n+' päeva';
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'äsja':m<90?m+' min tagasi':m<2880?Math.round(m/60)+' tundi tagasi':Math.round(m/1440)+' päeva tagasi'};
 const parseSG=s=>{s=String(s).trim().replace(',','.');if(!s)return null;let v=+s;if(v>=900&&v<=1200)v/=1000;return v>=.98&&v<=1.2?v:NaN};
 
-// Seadistus sellest brauserist või lingi #s=... osast: j = andmebaas ja võti, u = kelle leht see on.
-// Kõik muu on kirjetes: p: inimene, k: Kaldur, b: partii, n: märge.
-let cfg=load('cfg',{j:null,u:'mina'}), recs=load('recs',null), dirty=load('dirty',{}), who=null;
-const DB=/^https:\/\/[\w.-]+\.(firebasedatabase\.app|firebaseio\.com)$/;
-if(!cfg.j?.db)cfg.j=null;
-const readHash=()=>{const m=location.hash.match(/^#s=([\w-]+)/);if(!m)return false;
-  try{const c=JSON.parse(unb64(m[1]));if(!DB.test(c.j?.db)||!/^\w{20,}$/.test(c.j.s))return false;
-    // Teise andmebaasi link: selle brauseri vanad kirjed kuuluvad mujale, varukoopia jääb alles
-    if(c.j.s!==cfg.j?.s){save('recs.old',recs);recs={};dirty={};save('recs',recs);save('dirty',dirty)}
-    cfg=c;who=null;save('cfg',c);return true}catch{return false}};
-readHash();
-if(!recs){recs={'p:mina':{n:'Mina',t:.5}};save('recs',recs)}
+// Andmebaasis: partiid/<kirje> (p: inimene, k: Kaldur, b: partii, n: märge) ja lubatud/<e-post> = inimese id.
+// Selles brauseris on koopia, et leht avaneks kohe ja muudatused ei kaoks võrguta.
+let cfg=load('cfg',{}), recs=load('recs',{}), dirty=load('dirty',{}), who=null;
+if(cfg.j!==undefined){// vana versiooni andmed lähevad pärast sisselogimist uude kohta
+  cfg={u:cfg.u};for(const k in recs)dirty[k]=1;save('cfg',cfg);save('dirty',dirty)}
+if(location.hash)history.replaceState(null,'',location.pathname);
+let user, denied=false, admin=false, allowed={};// user: undefined = alles selgub, null = väljas
+const wipe=()=>{recs={};dirty={};cfg={};who=null;for(const k of['cfg','recs','dirty','recs.old'])try{localStorage.removeItem('olu.'+k)}catch{}};
 const of=y=>Object.entries(recs).filter(([k,v])=>k[0]===y&&!v.x).map(([k,v])=>({...v,id:k.slice(2)}));
 const people=()=>of('p').sort((a,b)=>(b.id===cfg.u)-(a.id===cfg.u)||a.n.localeCompare(b.n,'et'));
 const me=()=>{const P=people();return P.some(p=>p.id===who)?who:P[0]?.id};
 const conf=()=>({k:of('k').sort((a,b)=>a.n.localeCompare(b.n,'et'))});
 const mine=()=>conf().k.filter(d=>d.u===me());
 
-// ---- Salvestamine: Firebase Realtime Database, tee olu/<võti>/<kirje>. Sama kirje puhul võidab uusim t ----
-let syncErr='', busy=false, live=false, es=null, timer=0;
-const url=()=>`${cfg.j.db}/olu/${cfg.j.s}.json`;
-const put=(k,o)=>{o.t=Math.max(Date.now(),(recs[k]?.t||0)+1);recs[k]=o;const ok=save('recs',recs);if(cfg.j){dirty[k]=1;save('dirty',dirty);flush()}if(!ok)syncErr='Selles brauseris ei õnnestu salvestada.';showSync()};
+// ---- Salvestamine: sama kirje puhul võidab uusim t ----
+let syncErr='', busy=false, live=false, online=false, stop=()=>{};
+const put=(k,o)=>{o.t=Math.max(Date.now(),(recs[k]?.t||0)+1);recs[k]=o;const ok=save('recs',recs);dirty[k]=1;save('dirty',dirty);flush();if(!ok)syncErr='Selles brauseris ei õnnestu salvestada.';showSync()};
 // Saadab alles siis, kui andmebaasi seis on käes: nii ei kirjuta vana seade uuemat üle
 const flush=async()=>{
-  const K=Object.keys(dirty).filter(k=>recs[k]),j=cfg.j;if(busy||!live||!j||!K.length)return;
-  busy=true;clearTimeout(timer);const sent=Object.fromEntries(K.map(k=>[k,recs[k]]));
-  try{const x=await fetch(url(),{method:'PATCH',body:JSON.stringify(sent)});
-    if(x.ok){syncErr='';if(j===cfg.j){for(const k of K)if(recs[k]===sent[k])delete dirty[k];save('dirty',dirty)}}
-    else syncErr='Andmebaas ei võtnud muudatust vastu.';
-  }catch{syncErr='Internetiühendust pole. Muudatus läheb teele, kui ühendus taastub.'}
-  busy=false;showSync();if(Object.keys(dirty).length)timer=setTimeout(flush,syncErr?1e4:0);
+  const K=Object.keys(dirty).filter(k=>recs[k]),me=user;if(busy||!live||!K.length)return;
+  busy=true;const sent=Object.fromEntries(K.map(k=>[k,recs[k]]));let ok=false;
+  try{await B.update(B.ref(db,'partiid'),JSON.parse(JSON.stringify(sent)));ok=true;syncErr='';
+    if(me===user){for(const k of K)if(recs[k]===sent[k])delete dirty[k];save('dirty',dirty)}
+  }catch{syncErr='Andmebaas ei võtnud muudatust vastu.'}
+  busy=false;showSync();if(Object.keys(dirty).length)setTimeout(flush,ok?0:1e4);
 };
 const merge=o=>{let ch=false;
   for(const[k,v]of Object.entries(o||{})){if(!/^[bnpk]:\w+$/.test(k)||!v?.t||recs[k]?.t>=v.t)continue;recs[k]=v;delete dirty[k];ch=true}
-  // Algne nimetu inimene kaob, kui andmebaasis on juba päris inimesed
-  if(recs['p:mina']?.t===.5&&of('p').length>1&&!of('k').concat(of('b')).some(o=>o.u==='mina')){delete recs['p:mina'];delete dirty['p:mina'];ch=true}
   if(ch){save('recs',recs);save('dirty',dirty)}return ch};
-const connect=()=>{
-  es?.close();live=false;if(!cfg.j)return;const e=es=new EventSource(url());
-  const on=m=>{if(e!==es)return;const{path,data}=JSON.parse(m.data),k=path.slice(1);if(k.includes('/'))return;
-    const ch=merge(k?{[k]:data}:data);if(!live||syncErr){live=true;syncErr=''}flush();showSync();if(ch)render()};
-  e.addEventListener('put',on);e.addEventListener('patch',on);
-  e.onerror=()=>{if(e!==es)return;live=false;syncErr='Andmebaasiga pole ühendust. Proovin uuesti.';showSync();if(e.readyState===2)setTimeout(()=>e===es&&connect(),1e4)}};
-const showSync=()=>{const n=Object.keys(dirty).length,j=cfg.j;
-  $('#sync').textContent=syncErr||(j?(n?'Salvestan…':live?'Kõik on salvestatud.':'Ühendan…'):batches().length?'Partiid on salvestatud ainult sellesse brauserisse.':'')};
+const ekey=e=>e.trim().toLowerCase().replaceAll('.',',');
+const start=async u=>{
+  stop();stop=()=>{};live=denied=admin=false;allowed={};syncErr='';user=u;
+  if(!u)return render();
+  const mail=ekey(u.email||'');if(cfg.mail&&cfg.mail!==mail)wipe();cfg.mail=mail;save('cfg',cfg);render();
+  const id=B.get(B.ref(db,'lubatud/'+mail)).then(x=>x.val(),()=>null),all=B.get(B.ref(db,'lubatud')).then(x=>[x.val()||{}],()=>null);
+  const off=B.onValue(B.ref(db,'partiid'),async x=>{merge(x.val());const i=await id,a=await all;if(user!==u)return;
+    if(i&&cfg.u!==i){cfg.u=i;save('cfg',cfg)}
+    if(a&&!live){admin=true;allowed=a[0]}
+    live=true;if(admin&&!people().length){cfg.u='mina';save('cfg',cfg);put('p:mina',{n:u.displayName?.split(' ')[0]||'Mina'})}if(admin&&!allowed[mail]&&recs['p:'+cfg.u]&&!recs['p:'+cfg.u].x){allowed[mail]=cfg.u;B.set(B.ref(db,'lubatud/'+mail),cfg.u).catch(()=>{})}
+    flush();render()
+  },()=>{if(user===u){denied=true;wipe();render()}});
+  stop=off};
+const login=async()=>{try{const p=new A.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,p)}
+  catch(e){if(/closed-by-user|cancelled/.test(e.code))return;$('#le').textContent=e.code==='auth/popup-blocked'?'Brauser blokeeris sisselogimise akna. Luba hüpikaknad ja proovi uuesti.':e.code==='auth/network-request-failed'?'Internetiühendust pole.':'Sisselogimine ei õnnestunud ('+e.code+').'}};
+const logout=()=>{const go=async()=>{stop();stop=()=>{};wipe();await A.signOut(auth)};
+  Object.keys(dirty).length&&!denied?ask('Osa muudatusi pole veel salvestatud ja läheb kaotsi. Kas logid ikkagi välja?','Logi välja',go):go()};
+const showSync=()=>{const n=Object.keys(dirty).length;
+  $('#sync').textContent=!user||denied?'':syncErr||(!online&&live?'Internetiühendust pole.'+(n?' Muudatused lähevad teele, kui ühendus taastub.':''):n?'Salvestan…':live?'Kõik on salvestatud.':'Ühendan…')};
 const batches=()=>of('b').sort((a,b)=>b.s-a.s);
-const notes=id=>DEMO[id]?DEMO[id].notes:Object.entries(recs).filter(([k,v])=>k[0]==='n'&&!v.x&&v.b===id).map(([k,v])=>({...v,k})).sort((a,b)=>b.a-a.a);
+const notes=id=>Object.entries(recs).filter(([k,v])=>k[0]==='n'&&!v.x&&v.b===id).map(([k,v])=>({...v,k})).sort((a,b)=>b.a-a.a);
 
 // ---- Mõõtmised ----
 const feeds=async(d,q)=>{const r=await fetch(`${API}/channels/${encodeURIComponent(d.ch)}/feeds.json?${q}${d.r?'&api_key='+encodeURIComponent(d.r):''}`);
@@ -143,7 +150,6 @@ const range=async(d,a,b)=>{const f=(await feeds(d,`start=${utc(a)}&end=${utc(b)}
   if(f.length>=8000&&b-a>H){const m=(a+b)/2;return(await Promise.all([range(d,a,m),range(d,m+1000,b)])).flat()}return conv(f,d)};
 const cache={};// partii id -> {p, upto, key}
 const getBatch=async b=>{
-  if(DEMO[b.id])return DEMO[b.id].p;
   const d=dev(b.k);if(!d)throw Error('Selle partii Kaldurit pole enam seadetes.');
   const end=b.e||Date.now(),key=[d.ch,fl(d),b.s,b.e].join();let c=cache[b.id];
   if(!c||c.key!==key)c=cache[b.id]={key,p:[],upto:b.s};
@@ -186,11 +192,11 @@ const tube=a=>{const r=Math.max(8,Math.min(88,a??35)),i='c'+(++idn);return `<svg
 <rect x="22" y="14" width="316" height="226" rx="26" fill="none" stroke="var(--onbeer)" stroke-width="5"/></svg>`};
 
 const hero=(b,p,err,full)=>{const r=state(b,p||[]);
- return `<div class="hero"><div class="w"><div><h2>${full?esc(b.n):`<button class="name" data-open="${esc(b.id)}">${esc(b.n)}</button>`} ${b.demo?'<span class="tag">Näidis</span>':''}</h2><p>${esc(b.y||'')}${b.y?', ':''}${b.e?'kestis '+days(r.n):r.n+'. päev'}</p>
+ return `<div class="hero"><div class="w"><div><h2>${full?esc(b.n):`<button class="name" data-open="${esc(b.id)}">${esc(b.n)}</button>`} </h2><p>${esc(b.y||'')}${b.y?', ':''}${b.e?'kestis '+days(r.n):r.n+'. päev'}</p>
  <div class="big">${sg(r.g)}</div><p>tihedus (SG)</p></div>${tube(r.l?.a)}
  <p class="say" style="grid-column:1/-1">${err?esc(err):p?esc(r.say):'Laen mõõtmisi…'}</p>
  <div class="nums"><div><b>${c1(r.T)} °C</b><span>temperatuur</span></div><div><b>${c1(r.abv)} %</b><span>alkohol praegu</span></div><div><b>${sg(r.og)}</b><span>algtihedus</span></div><div>${b.e?`<b>${sg(b.fg)}</b><span>sihttihedus</span>`:`<b>${batt(r.v)}</b><span>aku${r.v?', '+r.v.toFixed(2).replace('.',',')+' V':''}</span>`}</div></div>
- ${full?`<div class="act">${b.demo?'':`${b.e?'<button data-reopen>Ava uuesti</button>':'<button data-end>Lõpeta partii</button>'}<button data-edit>Muuda</button><button data-del>Kustuta</button>`}<button data-back>Tagasi</button></div>`:''}</div></div>`};
+ ${full?`<div class="act">${b.e?'<button data-reopen>Ava uuesti</button>':'<button data-end>Lõpeta partii</button>'}<button data-edit>Muuda</button><button data-del>Kustuta</button><button data-back>Tagasi</button></div>`:''}</div></div>`};
 
 // ---- Graafik ----
 const thin=(p,k)=>{const q=p.filter(x=>x[k]!=null);if(!q.length)return[];const step=Math.max(H,(last(q).t-q[0].t)/300),o=[];let cur=[],e=0;
@@ -220,24 +226,28 @@ const chart=(el,q,o)=>{
 let view=null, drawCharts=()=>{};
 const chartRO=new ResizeObserver(()=>drawCharts());
 const go=id=>{view=id;scrollTo(0,0);render()};
-const list=()=>{const b=batches();return b.length||cfg.j?b.filter(x=>x.u===me()):Object.values(DEMO).map(d=>d.b)};
+const list=()=>batches().filter(x=>x.u===me());
 let run=0;
+const gate=()=>{chartRO.disconnect();view=null;$('#title').textContent='Õllepartiid';$('#who').innerHTML='';idn=0;
+  $('#main').innerHTML=`<div class="hero"><div class="w"><div>${user===undefined?'<p class="say">Laen…</p>':user?`<h2>Sellel kontol pole ligipääsu</h2><p class="say">${esc(user.email)}</p><p>Palu lehe omanikul see aadress seadetes lisada või logi sisse teise kontoga.</p>`:'<h2>Logi sisse</h2><p class="say">Partiisid näevad ainult lubatud inimesed.</p>'}
+  ${user===undefined?'':`<br><button id="li">${user?'Vali teine konto':'Logi sisse Google’iga'}</button><p class="err" id="le" style="color:inherit"></p>`}</div>${tube(60)}</div></div>`;
+  if($('#li'))$('#li').onclick=login};
 const render=async()=>{
-  const my=++run,all=list(),b=view&&all.find(x=>x.id===view);showSync();chartRO.disconnect();
-  $('#new').hidden=!!b;$('#title').innerHTML=b?'<button class="t" id="back" style="color:inherit">Kõik partiid</button>':'Õllepartiid';
+  const my=++run,on=user&&!denied;showSync();$('#new').hidden=$('#set').hidden=!on;$('#out').hidden=!user;if(!on)return gate();
+  const all=list(),b=view&&all.find(x=>x.id===view);showSync();chartRO.disconnect();
+  $('#new').hidden=!!b||!live;$('#title').innerHTML=b?'<button class="t" id="back" style="color:inherit">Kõik partiid</button>':'Õllepartiid';
   const P=people();$('#who').innerHTML=b||P.length<2?'':P.map(p=>`<button data-w="${esc(p.id)}" aria-pressed="${p.id===me()}">${esc(p.n)}</button>`).join('');
   document.querySelectorAll('[data-w]').forEach(e=>e.onclick=()=>{who=e.dataset.w;render()});
   if(b){$('#back').onclick=()=>go(null);return detail(b,my)}
   view=null;const act=all.filter(x=>!x.e),done=all.filter(x=>x.e),errs={},pts={};
   const draw=()=>{if(my!==run)return;const free=mine().filter(d=>!act.some(a=>a.k===d.id));idn=0;
-    $('#main').innerHTML=(cfg.j&&!P.length?'<div class="hero"><div class="w"><p class="say" style="grid-column:1/-1">Laen partiisid…</p></div></div>':act.length?act.map(a=>hero(a,pts[a.id],errs[a.id])).join(''):`<div class="hero"><div class="w"><div><h2>Praegu ei käärita midagi</h2><p class="say">${mine().length?'Pane Kaldur virdesse ja vajuta „Lisa uus partii“.':'Kaldurit pole veel lisatud. Seda saab teha seadetes.'}</p></div>${tube(60)}</div></div>`)
+    $('#main').innerHTML=(!live&&!P.length?'<div class="hero"><div class="w"><p class="say" style="grid-column:1/-1">Laen partiisid…</p></div></div>':act.length?act.map(a=>hero(a,pts[a.id],errs[a.id])).join(''):`<div class="hero"><div class="w"><div><h2>Praegu ei käärita midagi</h2><p class="say">${mine().length?'Pane Kaldur virdesse ja vajuta „Lisa uus partii“.':'Kaldurit pole veel lisatud. Seda saab teha seadetes.'}</p></div>${tube(60)}</div></div>`)
     +`<div class="w">${free.length?`<section><h2>Vabad Kaldurid</h2>${free.map(d=>{const l=latest[d.id];return `<div class="row"><b>${esc(d.n)}</b><span>${errs[d.id]?esc(errs[d.id]):l===undefined?'Laen…':l?`${c1(l.T)} °C, aku ${batt(l.v).toLowerCase()}, mõõdetud ${ago(l.t)}`:'Viimasel ajal pole andmeid saatnud'}</span></div>`}).join('')}</section>`:''}
-    ${done.length?`<section><h2>Lõpetatud partiid</h2>${done.map(x=>`<button class="row" data-open="${esc(x.id)}"><b>${esc(x.n)}${x.demo?' <span class="tag">Näidis</span>':''}</b><span>${day(x.s)}${x.sum?.g?`, ${sg(x.sum.og)} → ${sg(x.sum.g)}, ${c1(abv(x.sum.og,x.sum.g))} %`:''}</span></button>`).join('')}</section>`:''}</div>`;
+    ${done.length?`<section><h2>Lõpetatud partiid</h2>${done.map(x=>`<button class="row" data-open="${esc(x.id)}"><b>${esc(x.n)}</b><span>${day(x.s)}${x.sum?.g?`, ${sg(x.sum.og)} → ${sg(x.sum.g)}, ${c1(abv(x.sum.og,x.sum.g))} %`:''}</span></button>`).join('')}</section>`:''}</div>`;
     document.querySelectorAll('[data-open]').forEach(e=>e.onclick=()=>go(e.dataset.open))};
   act.forEach(a=>{if(cache[a.id])pts[a.id]=cache[a.id].p});draw();
   await Promise.all([...act.map(a=>getBatch(a).then(p=>pts[a.id]=p,e=>errs[a.id]=why(e))),...mine().filter(d=>!act.some(a=>a.k===d.id)).map(d=>getLatest(d).catch(e=>errs[d.id]=why(e)))]);draw()};
-let blocked=false;addEventListener('securitypolicyviolation',e=>{if(e.blockedURI.includes('thingspeak'))blocked=true});
-const why=e=>blocked?'Selles eelvaates otseandmeid ei näe':e instanceof TypeError?'Internetiühendust pole või ThingSpeak ei vasta':e.message;
+const why=e=>e instanceof TypeError?'Internetiühendust pole või ThingSpeak ei vasta':e.message;
 
 const detail=async(b,my)=>{
   let p=cache[b.id]?.p,err='';
@@ -247,14 +257,13 @@ const detail=async(b,my)=>{
     ${G.length?'<div class="chart" id="cg"><h2>Tihedus</h2><svg role="img" aria-label="Tiheduse graafik"></svg><div class="tip" hidden></div></div>':''}
     ${T.length?'<div class="chart" id="ct"><h2>Temperatuur, °C</h2><svg role="img" aria-label="Temperatuuri graafik"></svg><div class="tip" hidden></div></div>':''}
     ${P.length?`<details><summary>Näita päevade kaupa</summary><table><tr><th>Päev</th><th>Tihedus</th><th>°C</th></tr>${Object.keys(by).sort((a,z)=>z-a).map(k=>`<tr><td>${day(+k)}</td><td>${sg(med(by[k].filter(x=>x.g!=null).map(x=>x.g)))}</td><td>${c1(med(by[k].filter(x=>x.T!=null).map(x=>x.T)))}</td></tr>`).join('')}</table></details>`:''}
-    <section><h2>Märkmed</h2>${b.demo?'':`<form id="nf"><label for="nt">Uus märge<textarea id="nt" rows="2" maxlength="350" placeholder="Näiteks: lisasin humalat"></textarea></label><div><button class="p">Salvesta märge</button></div></form><br>`}
-    ${N.map(n=>`<div class="row"><div>${esc(n.x1)}<br><span>${dt(n.a)}</span></div>${b.demo?'':`<button class="t" data-nd="${esc(n.k)}">Kustuta</button>`}</div>`).join('')||'<p class="mut">Märkmeid veel pole.</p>'}</section></div>`;
+    <section><h2>Märkmed</h2><form id="nf"><label for="nt">Uus märge<textarea id="nt" rows="2" maxlength="350" placeholder="Näiteks: lisasin humalat"></textarea></label><div><button class="p">Salvesta märge</button></div></form><br>
+    ${N.map(n=>`<div class="row"><div>${esc(n.x1)}<br><span>${dt(n.a)}</span></div><button class="t" data-nd="${esc(n.k)}">Kustuta</button></div>`).join('')||'<p class="mut">Märkmeid veel pole.</p>'}</section></div>`;
     const t1=b.e||Math.max(Date.now(),last(P)?.t||0);
     drawCharts=()=>{if($('#cg'))chart($('#cg'),G,{t0:b.s,t1,notes:N,goal:b.fg,c:'var(--sg)',f:sg,steps:[.002,.005,.01,.02,.05]});if($('#ct'))chart($('#ct'),T,{t0:b.s,t1,notes:N,c:'var(--temp)',f:v=>c1(v),u:' °C',steps:[.5,1,2,5,10,20]})};
     document.querySelectorAll('.chart').forEach(e=>chartRO.observe(e));drawCharts();
     if($('#nt'))$('#nt').value=typed;
     $('[data-back]').onclick=()=>go(null);
-    if(b.demo)return;
     $('#nf').onsubmit=e=>{e.preventDefault();const v=$('#nt').value.trim();if(!v)return;$('#nt').value='';put('n:'+uid(),{b:b.id,a:Date.now(),x1:v});render()};
     document.querySelectorAll('[data-nd]').forEach(e=>e.onclick=()=>ask('Kas kustutan märkme?','Kustuta',()=>put(e.dataset.nd,{b:b.id,x:1})));
     $('[data-edit]').onclick=()=>edit(b);
@@ -283,45 +292,33 @@ const edit=b=>{const K=conf().k.filter(d=>d.u===(b?b.u:me())),A=batches().filter
     if(er)return $('#ee').textContent=er;
     const id=b?.id||uid(),o={n,u:b?.u||me(),y:$('#ey').value.trim(),k,s,og,fg};if(b?.e){o.e=b.e;o.sum={...b.sum,...(og?{og}:{})}}
     put('b:'+id,o);dlg.close();if(b)render();else go(id)}};
-const setJ=j=>{cfg={...cfg,j,u:me()};save('cfg',cfg);dirty={};if(j)for(const k in recs)dirty[k]=1;save('dirty',dirty);
-  if(/^#s=/.test(location.hash))history.replaceState(null,'',location.pathname);connect()};
-const linkFor=u=>location.href.split('#')[0]+'#s='+b64(JSON.stringify({j:cfg.j,u}));
-const settings=()=>{const c=conf(),J=cfg.j,P=people();
+const settings=()=>{const c=conf(),P=people(),mailOf=id=>Object.keys(allowed).find(k=>allowed[k]===id);
   show(`<h2>Seaded</h2><p class="mut">Neid läheb vaja ainult ülespanekul.</p>
-  <details open><summary>Inimesed ja nende lingid</summary><p class="mut">${J?'Link avab lehe kohe õige inimese partiidega. Lingis on andmebaasi võti: kes lingi saab, näeb ja saab muuta kõigi partiisid.':'Lingid tekivad siis, kui andmebaas on ühendatud.'}</p>
-  ${P.map(p=>`<div class="row"><input aria-label="Nimi" id="pn-${esc(p.id)}" data-pn="${esc(p.id)}" maxlength="30" value="${esc(p.n)}" style="flex:1 1 150px;width:auto">${J?`<button data-pl="${esc(p.id)}">Kopeeri link</button>`:''}<button class="t" data-pd="${esc(p.id)}">Eemalda</button></div>`).join('')}
-  <input id="lk" readonly hidden aria-label="Link"><p class="err" id="pe"></p><button id="pa">Lisa inimene</button></details>
+  <details open><summary>Inimesed</summary><p class="mut">${admin?'Sisse saab ainult see, kelle Google’i konto e-post on siin kirjas. Kõik näevad ja saavad muuta kõigi partiisid.':'E-posti aadresse saab muuta ainult lehe omanik.'}</p>
+  ${P.map(p=>`<div class="row"><input aria-label="Nimi" id="pn-${esc(p.id)}" data-pn="${esc(p.id)}" maxlength="30" value="${esc(p.n)}" style="flex:1 1 130px;width:auto">${admin?`<input aria-label="Google’i konto e-post" id="pm-${esc(p.id)}" data-pm="${esc(p.id)}" type="email" maxlength="100" placeholder="Google’i konto e-post" value="${esc((mailOf(p.id)||'').replaceAll(',','.'))}" style="flex:2 1 220px;width:auto">`:''}<button class="t" data-pd="${esc(p.id)}">Eemalda</button></div>`).join('')}
+  <p class="err" id="pe"></p><button id="pa">Lisa inimene</button></details>
   <details open><summary>Kaldurid</summary>${c.k.map(d=>`<div class="row"><div><b>${esc(d.n)}</b><br><span>${esc(P.find(p=>p.id===d.u)?.n||'Omanikuta')}, kanal ${esc(d.ch)}, väljad ${esc(fn(fl(d)))}</span></div><button class="t" data-kd="${esc(d.id)}">Eemalda</button></div>`).join('')}
   <details><summary>Lisa Kaldur</summary><form id="kf"><div class="two"><label for="kn">Nimi<input id="kn" maxlength="30" required></label><label for="ku">Kelle oma<select id="ku">${P.map(p=>`<option value="${esc(p.id)}" ${p.id===me()?'selected':''}>${esc(p.n)}</option>`).join('')}</select></label><label for="kc">Kanali number<input id="kc" inputmode="numeric" pattern="[0-9]+" required></label><label for="kf4">Väljad <small>Temperatuur, kalle, tihedus, aku</small><select id="kf4">${LAY.map((f,i)=>`<option value="${i}">${fn(f)}</option>`).join('')}</select></label><label for="kr">Lugemisvõti <small>Ainult privaatsel kanalil</small><input id="kr" maxlength="20" autocomplete="off"></label></div><p class="err" id="ke"></p><div><button class="p">Kontrolli ja lisa</button></div></form></details></details>
-  <details ${J?'':'open'}><summary>Andmebaas ${J?'(ühendatud)':'(ühendamata)'}</summary><form id="jf"><p class="mut">${J?'Partiid on samad igas seadmes, mis on avatud inimese lingiga.':'Firebase Realtime Database’i aadress. Võtme teeb leht ise. Kui andmebaas on juba teises seadmes ühendatud, ava siin hoopis sealt kopeeritud link.'}</p><label for="jd">Aadress<input id="jd" ${J?'readonly':''} required placeholder="https://….firebasedatabase.app" value="${esc(J?.db)}"></label><p class="err" id="je"></p>${J?'':'<div><button class="p">Ühenda</button></div>'}</form></details><br><button data-x class="p">Valmis</button>`);
+<br><button data-x class="p">Valmis</button>`);
   const each=(a,f)=>dlg.querySelectorAll(`[data-${a}]`).forEach(e=>f(e,e.getAttribute('data-'+a))),bare=({id,t,...o})=>o;
   each('pn',(e,id)=>e.onchange=()=>{const n=e.value.trim();if(!n)return e.value=recs['p:'+id].n;put('p:'+id,{n});render()});
-  each('pd',(e,id)=>e.onclick=()=>{if(c.k.some(d=>d.u===id)||batches().some(b=>b.u===id))return $('#pe').textContent='Sellel inimesel on Kaldureid või partiisid. Eemalda enne need.';if(P.length<2)return $('#pe').textContent='Vähemalt üks inimene peab jääma.';put('p:'+id,{x:1});settings();render()});
-  each('pl',(e,id)=>e.onclick=async()=>{const l=linkFor(id);try{await navigator.clipboard.writeText(l);e.textContent='Kopeeritud'}catch{const f=$('#lk');f.hidden=false;f.value=l;f.select()}});
+  each('pd',(e,id)=>e.onclick=()=>{if(c.k.some(d=>d.u===id)||batches().some(b=>b.u===id))return $('#pe').textContent='Sellel inimesel on Kaldureid või partiisid. Eemalda enne need.';if(P.length<2)return $('#pe').textContent='Vähemalt üks inimene peab jääma.';const m=mailOf(id);if(m){if(!admin)return $('#pe').textContent='Seda inimest saab eemaldada ainult lehe omanik.';delete allowed[m];B.remove(B.ref(db,'lubatud/'+m))}put('p:'+id,{x:1});settings();render()});
+  each('pm',(e,id)=>e.onchange=async()=>{const m=ekey(e.value),old=mailOf(id),er=$('#pe');er.textContent='';er.style.color='';
+    if(m===(old||''))return;if(m&&!/^[^\s@#$/[\]]+@[^\s@#$/[\]]+,[^\s@#$/[\]]+$/.test(m))return er.textContent='See ei ole e-posti aadress.';
+    if(m&&allowed[m])return er.textContent='See aadress on juba teisel inimesel.';
+    try{await B.update(B.ref(db,'lubatud'),{...(old?{[old]:null}:{}),...(m?{[m]:id}:{})});delete allowed[old];if(m)allowed[m]=id;er.style.color='inherit';er.textContent='E-post on salvestatud.'}catch{er.textContent='E-posti salvestamine ei õnnestunud.'}});
   $('#pa').onclick=()=>{const id=uid();put('p:'+id,{n:'Uus inimene'});settings();render();$('#pn-'+id).select()};
   each('kd',(e,id)=>e.onclick=()=>{const u=batches().find(b=>b.k===id);if(u&&!u.e)return ask(`Kaldur on partiis „${u.n}“. Lõpeta enne see.`,'Selge',()=>{});
     ask(u?'Kas eemaldan Kalduri? Selle vanade partiide graafikuid siis enam ei näe.':'Kas eemaldan Kalduri?','Eemalda',()=>put('k:'+id,{x:1}))});
   $('#kf').onsubmit=async e=>{e.preventDefault();const d={n:$('#kn').value.trim(),u:$('#ku').value,ch:+$('#kc').value,f:LAY[$('#kf4').value],r:$('#kr').value.trim()},er=$('#ke');er.textContent='Kontrollin…';
     const u=c.k.find(k=>k.ch===d.ch&&fl(k).some(i=>d.f.includes(i)));if(u)return er.textContent=`Neid välju kasutab juba ${u.n}. Vali teised väljad.`;
-    try{await feeds(d,'results=1')}catch(x){return er.textContent=why(x)}put('k:'+uid(),d);settings();render()};
-  $('#jf').onsubmit=async e=>{e.preventDefault();if(cfg.j)return;const er=$('#je'),db=$('#jd').value.trim().replace(/\/+$/,'');
-    if(!DB.test(db))return er.textContent='Aadress peab olema kujul https://….firebasedatabase.app.';
-    const j={db,s:[...crypto.getRandomValues(new Uint8Array(28))].map(x=>(x%36).toString(36)).join('')};er.textContent='Kontrollin…';
-    try{const x=await fetch(`${db}/olu/${j.s}.json`);if(!x.ok)return er.textContent=x.status===404?'Sellist andmebaasi pole.':'Andmebaasi reeglid ei luba ligipääsu.'}catch{return er.textContent='Andmebaasiga ei saa ühendust.'}
-    setJ(j);settings();render()}};
-$('#new').onclick=()=>edit();$('#set').onclick=settings;
-
-// ---- Näidis, kuni päris partiisid pole ----
-const DEMO=(()=>{const mk=(id,b,o,f,n,mid)=>{const p=[];for(let t=b.s;t<=(b.e||Date.now());t+=15*6e4){const d=(t-b.s)/D,z=Math.sin(t/7e5)*.0004+Math.sin(t/2.3e6)*.0003,g=f+(o-f)/(1+Math.exp((d-mid)*1.7))*(1+Math.exp(-mid*1.7))+z;
-    p.push({t,g,T:19+2.1*Math.exp(-((d-mid)**2)/2.5)+Math.sin(d*6.28)*.25,a:25+(g-1)*760,v:4.1-d*.018})}return{b:{id,demo:1,k:'-',...b},p,notes:n}};
-  const N=Date.now();return{
-  demo1:mk('demo1',{n:'Jaanuari pale ale',y:'Pale ale',s:N-4.4*D,fg:1.011},1.052,1.011,[{a:N-1.2*D,x1:'Lisasin 30 g Citra humalat.'},{a:N-4.3*D,x1:'Pärm sisse, virre 19 kraadi.'}],2.9),
-  demo2:mk('demo2',{n:'Jõuluporter',y:'Porter',s:N-34*D,e:N-20*D,fg:1.014,sum:{og:1.061,g:1.014}},1.061,1.014,[{a:N-20.1*D,x1:'Villisin 38 pudelit.'}],3.2)}})();
+    try{await feeds(d,'results=1')}catch(x){return er.textContent=why(x)}put('k:'+uid(),d);settings();render()}};
+$('#new').onclick=()=>edit();$('#set').onclick=settings;$('#out').onclick=logout;
 
 const tick=()=>{if(!document.hidden&&document.activeElement?.id!=='nt')render()};
-render();connect();setInterval(tick,3e5);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){connect();tick()}});addEventListener('online',()=>{connect();tick()});
-addEventListener('hashchange',()=>{if(readHash()){connect();render()}});
+B.onValue(B.ref(db,'.info/connected'),x=>{online=!!x.val();showSync()});
+render();A.onAuthStateChanged(auth,start);setInterval(tick,3e5);
+document.addEventListener('visibilitychange',tick);addEventListener('online',tick);
 }
 </script>
 </body>
