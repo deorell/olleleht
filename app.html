@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<title>Õllelehe äpi sisselogimine</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100dvh;display:grid;place-content:center;gap:18px;padding:24px;box-sizing:border-box;background:light-dark(#f6b92b,#8a5a05);color:light-dark(#23170a,#fff4dc);font:18px/1.5 system-ui,sans-serif}
+h1,p{margin:0;max-width:24em}h1{font-size:30px;line-height:1.1}
+button,a{font:inherit;font-weight:600;min-height:48px;padding:10px 20px;border-radius:10px;border:0;background:light-dark(#23170a,#f8efdf);color:light-dark(#fff,#23170a);text-align:center;text-decoration:none}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>Logi õllelehe äppi sisse</h1>
+<p id="m" role="status">Vali Google’i konto. Seejärel läheb telefon ise äppi tagasi.</p>
+<button id="go">Logi sisse Google’iga</button>
+<a id="back" hidden>Tagasi äppi</a>
+<script type="module">
+// Google ei luba äpi sisemises aknas sisse logida. See leht teeb sisselogimise brauseris ja annab tõendi ainult õllelehe äpile (pakett ee.kaldur.olleleht).
+import{initializeApp}from'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
+import*as A from'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
+const app=initializeApp({apiKey:'AIzaSyDVYxr6H1apWSNMID4WYbFwapLOHl8n9QI',authDomain:'olleleht.firebaseapp.com',projectId:'olleleht',appId:'1:1023671024542:web:e40ac6729c59cc3099b48f'},'app');
+const auth=A.initializeAuth(app,{persistence:A.inMemoryPersistence,popupRedirectResolver:A.browserPopupRedirectResolver});auth.languageCode='et';
+const $=s=>document.querySelector(s),state=location.hash.slice(1);history.replaceState(null,'',location.pathname);
+if(!/^[\w-]{20,60}$/.test(state)){$('#m').textContent='Ava see leht õllelehe äpi sisselogimise nupust.';$('#go').hidden=true}
+$('#go').onclick=async()=>{
+  try{
+    const p=new A.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});
+    const t=A.GoogleAuthProvider.credentialFromResult(await A.signInWithPopup(auth,p))?.idToken;
+    if(!t)throw{code:'tõend puudub'};
+    const u=`intent://login?s=${encodeURIComponent(state)}&t=${encodeURIComponent(t)}#Intent;scheme=kaldur;package=ee.kaldur.olleleht;end`;
+    $('#back').href=u;$('#back').hidden=false;$('#go').hidden=true;$('#m').textContent='Sisse logitud. Kui äpp ise ei avane, vajuta nuppu.';location.href=u;
+  }catch(e){if(/closed-by-user|cancelled/.test(e.code))return;
+    $('#m').textContent=e.code==='auth/popup-blocked'?'Brauser blokeeris Google’i akna. Luba hüpikaknad ja proovi uuesti.':e.code==='auth/network-request-failed'?'Internetiühendust pole.':'Sisselogimine ei õnnestunud ('+(e.code||e.message)+').'}
+};
+</script>
+</body>
+</html>
